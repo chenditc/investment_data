@@ -53,9 +53,16 @@ jobs:
             mode=build
           fi
           [[ "$mode" == "publish" || "$mode" == "validate-existing" \
-            || "$mode" == "skip" || "$mode" == "build" ]]
+            || "$mode" == "skip" || "$mode" == "collect" || "$mode" == "build" ]]
           printf 'mode=%s\n' "$mode" >>"$GITHUB_OUTPUT"
           printf 'Publication gate mode: %s\n' "$mode"
+
+      - name: Request normal collection when due data is stale
+        if: ${{ steps.publication-gate.outputs.mode == 'collect' }}
+        env:
+          GH_TOKEN: ${{ secrets.GH_TOKEN }}
+        shell: bash
+        run: bash ops/request_collection.sh
 
       - name: Resolve the newest cached Dolt snapshot
         if: ${{ steps.publication-gate.outputs.mode == 'publish' || steps.publication-gate.outputs.mode == 'build' }}
@@ -103,7 +110,7 @@ jobs:
           key: ${{ steps.dolt-cache-key.outputs.key }}
 
       - name: Resolve and verify immutable publication image
-        if: ${{ steps.publication-gate.outputs.mode != 'skip' }}
+        if: ${{ steps.publication-gate.outputs.mode != 'skip' && steps.publication-gate.outputs.mode != 'collect' }}
         id: image
         shell: bash
         run: |
@@ -139,7 +146,7 @@ jobs:
           printf 'qlib_revision=%s\n' "$qlib_revision" >>"$GITHUB_OUTPUT"
 
       - name: Build, validate, and publish release assets
-        if: ${{ steps.publication-gate.outputs.mode != 'skip' }}
+        if: ${{ steps.publication-gate.outputs.mode != 'skip' && steps.publication-gate.outputs.mode != 'collect' }}
         shell: bash
         env:
           PUBLICATION_IMAGE_DIGEST: ${{ steps.image.outputs.digest }}

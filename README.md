@@ -182,6 +182,22 @@ The target trading day must also contain more than 1,000 price rows, matching
 the collector's existing completion floor, so index-only updates cannot make
 an otherwise stale stock snapshot publishable.
 
+On a trading day after 17:00 Asia/Shanghai, a successful freshness query that
+finds missing current-day data asks the normal `main` collector to run. The
+publisher skips its Docker build in this case. Requests require the current
+main revision and reuse the existing workflow token; an active or queued main
+collector is not duplicated. Shared concurrency starts collection after the
+publisher exits. The collector's existing factor checks, source certification
+and successful-update publication trigger still apply. Before close, on
+non-trading days, or when freshness cannot be established, the existing gate
+behavior is preserved. This fallback needs a delivered publisher event; it does
+not guarantee delivery of GitHub's schedules or recover a fresh but uncertified
+source snapshot by itself.
+
+The build pins the Dolt binary checksum. If the GitHub asset API download fails
+(including anonymous rate limits), retries use the same version's official
+tagged release URL and enforce that same checksum. No build token is required.
+
 The fixed historical operation `repair-2026-11-08` repairs issue #163 using
 the pinned corrected Dolt commit. It runs only through a manual `main`
 workflow, verifies the captured original release/asset identities, preserves

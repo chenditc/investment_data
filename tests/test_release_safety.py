@@ -890,6 +890,8 @@ class StaticSafetyContractTest(unittest.TestCase):
                       date() {
                         if [[ "$*" == "+%F" ]]; then
                           printf '%s\n' 2026-07-20
+                        elif [[ "$*" == "+%H" ]]; then
+                          printf '%s\n' 16
                         else
                           command date "$@"
                         fi

@@ -142,7 +142,7 @@ query_freshness() {
 }
 
 publication_mode() {
-    local tag release status freshness source_max_date target_trade_date
+    local tag release status freshness source_max_date target_trade_date hour
     tag="$(TZ=Asia/Shanghai date +%F)" || return 1
     canonical_date "$tag" || { die "release tag is invalid"; return 1; }
 
@@ -177,6 +177,17 @@ publication_mode() {
             "$target_trade_date" >&2
         printf 'publish\n'
     elif [[ "$source_max_date" < "$target_trade_date" ]]; then
+        if [[ "$target_trade_date" == "$tag" ]]; then
+            hour="$(TZ=Asia/Shanghai date +%H)" || return 1
+            [[ "$hour" =~ ^(0[0-9]|1[0-9]|2[0-3])$ ]] \
+                || { die "current hour is invalid"; return 1; }
+            if ((10#$hour >= 17)); then
+                printf 'DoltHub is stale after close; requesting normal collection for %s.\n' \
+                    "$target_trade_date" >&2
+                printf 'collect\n'
+                return 0
+            fi
+        fi
         printf 'DoltHub source date %s has not reached target trade date %s; skipping this opportunity.\n' \
             "$source_max_date" "$target_trade_date" >&2
         printf 'skip\n'
