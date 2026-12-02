@@ -194,6 +194,10 @@ behavior is preserved. This fallback needs a delivered publisher event; it does
 not guarantee delivery of GitHub's schedules or recover a fresh but uncertified
 source snapshot by itself.
 
+The build pins the Dolt binary checksum. If the GitHub asset API download fails
+(including anonymous rate limits), retries use the same version's official
+tagged release URL and enforce that same checksum. No build token is required.
+
 The fixed historical operation `repair-2026-11-08` repairs issue #163 using
 the pinned corrected Dolt commit. It runs only through a manual `main`
 workflow, verifies the captured original release/asset identities, preserves
