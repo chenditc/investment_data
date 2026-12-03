@@ -141,8 +141,38 @@ query_freshness() {
     printf '%s\t%s\n' "$source_max_date" "$target_trade_date"
 }
 
+query_source_verification() {
+    local target=$1 sql payload response values
+    canonical_date "$target" || return 1
+    # Short, unique aliases avoid ambiguous labels returned by the web SQL API.
+    # This is a read-only hint; immutable local verification remains mandatory.
+    sql="SELECT (SELECT trade_date FROM ts_collection_verification WHERE id=1) d, (SELECT table_hashes FROM ts_collection_verification WHERE id=1) j, (SELECT git_revision FROM ts_collection_verification WHERE id=1) r, DOLT_HASHOF_TABLE('ts_a_stock_eod_price') t0, DOLT_HASHOF_TABLE('final_a_stock_eod_price') t1, DOLT_HASHOF_TABLE('ts_link_table') t2, DOLT_HASHOF_TABLE('ts_index_weight') t3, DOLT_HASHOF_TABLE('ts_provider_factor_scale') t4, DOLT_HASHOF_TABLE('ts_provider_factor_scale_manifest') t5, DOLT_HASHOF_TABLE('ts_provider_reconciliation') t6"
+    payload="$(jq -cn --arg sql "$sql" '{query: "query SourceVerification($sql: String!) { sqlSelect(ownerName: \"chenditc\", repoName: \"investment_data\", refName: \"master\", queryString: $sql, rowLimit: 1) { queryExecutionStatus columns { name } rows { columnValues { displayValue } } } }", variables: {sql: $sql}}')" || return 1
+    response="$(curl -fsSL --connect-timeout 10 --max-time 30 \
+        --retry 1 --retry-delay 2 --retry-max-time 65 \
+        -H 'Content-Type: application/json' --data-binary "$payload" \
+        "$DOLTHUB_GRAPHQL_URL")" || return 1
+    values="$(jq -ce '
+        select((.errors // []) == []) | .data.sqlSelect
+        | select(.queryExecutionStatus == "Success")
+        | select([.columns[].name] == ["d","j","r","t0","t1","t2","t3","t4","t5","t6"])
+        | .rows | select(length == 1) | .[0].columnValues
+        | select(length == 10 and all(.[]; (.displayValue | type) == "string"))
+        | map(.displayValue)
+        | select(.[3:] | all(.[]; test("^[0-9a-v]{32}$")))
+    ' <<<"$response")" || return 1
+    jq -r --arg target "$target" '
+        {ts_a_stock_eod_price:.[3], final_a_stock_eod_price:.[4],
+         ts_link_table:.[5], ts_index_weight:.[6], ts_provider_factor_scale:.[7],
+         ts_provider_factor_scale_manifest:.[8], ts_provider_reconciliation:.[9]} as $actual
+        | if .[0] == $target and (.[2] | test("^[0-9a-f]{40}$"))
+             and ((.[1] | try fromjson catch null) == $actual)
+          then "verified" else "unverified" end
+    ' <<<"$values"
+}
+
 publication_mode() {
-    local tag release status freshness source_max_date target_trade_date hour
+    local tag release status freshness source_max_date target_trade_date hour collection_due verification
     tag="$(TZ=Asia/Shanghai date +%F)" || return 1
     canonical_date "$tag" || { die "release tag is invalid"; return 1; }
 
@@ -172,21 +202,38 @@ publication_mode() {
         return 0
     fi
     IFS=$'\t' read -r source_max_date target_trade_date <<<"$freshness"
+    collection_due=false
+    if [[ "$target_trade_date" == "$tag" ]]; then
+        hour="$(TZ=Asia/Shanghai date +%H)" || return 1
+        [[ "$hour" =~ ^(0[0-9]|1[0-9]|2[0-3])$ ]] \
+            || { die "current hour is invalid"; return 1; }
+        if ((10#$hour >= 17)); then collection_due=true; fi
+    fi
     if [[ "$source_max_date" == "$target_trade_date" ]]; then
+        if [[ "$collection_due" == true ]]; then
+            if verification="$(query_source_verification "$target_trade_date")"; then
+                case "$verification" in
+                    unverified)
+                        printf 'Source date is fresh but collector verification is stale; requesting normal collection.\n' >&2
+                        printf 'collect\n'
+                        return 0
+                        ;;
+                    verified) ;;
+                    *) die "unexpected source verification result"; return 1 ;;
+                esac
+            else
+                printf '::notice::Online source verification unavailable; keeping mandatory local verification.\n' >&2
+            fi
+        fi
         printf 'DoltHub is fresh at %s; publication may proceed.\n' \
             "$target_trade_date" >&2
         printf 'publish\n'
     elif [[ "$source_max_date" < "$target_trade_date" ]]; then
-        if [[ "$target_trade_date" == "$tag" ]]; then
-            hour="$(TZ=Asia/Shanghai date +%H)" || return 1
-            [[ "$hour" =~ ^(0[0-9]|1[0-9]|2[0-3])$ ]] \
-                || { die "current hour is invalid"; return 1; }
-            if ((10#$hour >= 17)); then
-                printf 'DoltHub is stale after close; requesting normal collection for %s.\n' \
-                    "$target_trade_date" >&2
-                printf 'collect\n'
-                return 0
-            fi
+        if [[ "$collection_due" == true ]]; then
+            printf 'DoltHub is stale after close; requesting normal collection for %s.\n' \
+                "$target_trade_date" >&2
+            printf 'collect\n'
+            return 0
         fi
         printf 'DoltHub source date %s has not reached target trade date %s; skipping this opportunity.\n' \
             "$source_max_date" "$target_trade_date" >&2
