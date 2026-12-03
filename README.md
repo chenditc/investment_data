@@ -190,9 +190,16 @@ collector is not duplicated. Shared concurrency starts collection after the
 publisher exits. The collector's existing factor checks, source certification
 and successful-update publication trigger still apply. Before close, on
 non-trading days, or when freshness cannot be established, the existing gate
-behavior is preserved. This fallback needs a delivered publisher event; it does
-not guarantee delivery of GitHub's schedules or recover a fresh but uncertified
-source snapshot by itself.
+behavior is preserved. Recovery needs a delivered publisher event; this fallback
+does not guarantee delivery of GitHub's schedules.
+
+After close, a current-day source also gets a bounded, read-only certificate
+check. An outdated certified date, invalid collector revision or mismatched
+protected table hash requests the same normal collector, rather than repeatedly
+failing publication on a fresh but uncertified external append. If this web
+check is unavailable or its response is ambiguous, publication retains the
+mandatory immutable local verification; online checks never certify a source
+or bypass the publisher's existing data guards.
 
 The build pins the Dolt binary checksum. If the GitHub asset API download fails
 (including anonymous rate limits), retries use the same version's official

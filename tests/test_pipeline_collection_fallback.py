@@ -11,9 +11,9 @@ REVISION = "a" * 40
 
 
 class DueCollectionGateTest(unittest.TestCase):
-    def mode(self, source="2026-12-01", target="2026-12-02", today="2026-12-02", hour="18"):
+    def mode(self, source="2026-12-01", target="2026-12-02", today="2026-12-02", hour="18", verification="verified"):
         env = dict(os.environ, FIXTURE_SOURCE=source, FIXTURE_TARGET=target,
-                   FIXTURE_TODAY=today, FIXTURE_HOUR=hour)
+                   FIXTURE_TODAY=today, FIXTURE_HOUR=hour, FIXTURE_VERIFICATION=verification)
         return subprocess.run(["bash", "-c", r'''
             source "$1"
             date() {
@@ -25,6 +25,10 @@ class DueCollectionGateTest(unittest.TestCase):
             }
             github_get_release_by_tag_optional() { return 4; }
             query_freshness() { printf '%s\t%s\n' "$FIXTURE_SOURCE" "$FIXTURE_TARGET"; }
+            query_source_verification() {
+                [[ "$FIXTURE_VERIFICATION" != unavailable ]] || return 1
+                printf '%s\n' "$FIXTURE_VERIFICATION"
+            }
             publication_mode
         ''', "bash", str(ROOT / "release_gate.sh")], env=env, capture_output=True, text=True)
 
@@ -51,6 +55,27 @@ class DueCollectionGateTest(unittest.TestCase):
         result = self.mode(source="2026-12-02")
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(result.stdout, "publish\n")
+
+    def test_fresh_but_uncertified_source_requests_collection(self):
+        result = self.mode(source="2026-12-02", verification="unverified")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(result.stdout, "collect\n")
+
+    def test_no_collection_for_uncertified_source_before_close(self):
+        result = self.mode(source="2026-12-02", hour="16", verification="unverified")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(result.stdout, "publish\n")
+
+    def test_online_verification_failure_keeps_local_publication_guard(self):
+        result = self.mode(source="2026-12-02", verification="unavailable")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(result.stdout, "publish\n")
+        self.assertIn("mandatory local verification", result.stderr)
+
+    def test_invalid_verification_result_is_rejected(self):
+        result = self.mode(source="2026-12-02", verification="unexpected")
+        self.assertNotEqual(result.returncode, 0)
+        self.assertEqual(result.stdout, "")
 
     def test_future_source_is_rejected(self):
         result = self.mode(source="2026-12-03")
