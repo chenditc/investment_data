@@ -19,6 +19,16 @@ fi
   && cd "${DOLT_DIR}" \
   && dolt clone --depth 32 --branch master chenditc/investment_data investment_data
 cd "${DOLT_DIR}/investment_data"
+# Use one completed-day window even when this run crosses 17:00 or midnight.
+collection_end_date=$(python3 - <<'PY'
+import datetime
+from zoneinfo import ZoneInfo
+now = datetime.datetime.now(ZoneInfo('Asia/Shanghai'))
+last = now.date() if now.hour >= 17 else now.date() - datetime.timedelta(days=1)
+print(last.strftime('%Y%m%d'))
+PY
+)
+readonly collection_end_date
 dolt fetch origin master
 dolt reset --hard origin/master
 dolt checkout .
@@ -58,7 +68,7 @@ do
 done
 
 echo "Updating index price"
-python3 /investment_data/tushare/dump_index_eod_price.py 
+python3 /investment_data/tushare/dump_index_eod_price.py --end_date="$collection_end_date"
 dolt sql -q "
 DELETE FROM ts_a_stock_eod_price
 WHERE symbol IN ('399300.SZ', '000905.SH', '000300.SH', '000906.SH', '000852.SH', '000985.SH')
@@ -104,7 +114,7 @@ stop_dolt_sql_server() {
 trap stop_dolt_sql_server EXIT
 sleep 5
 (cd /investment_data && python3 -m ops.reconcile_unpublished)
-python3 /investment_data/tushare/update_a_stock_eod_price_to_latest.py
+python3 /investment_data/tushare/update_a_stock_eod_price_to_latest.py --end_date="$collection_end_date"
 
 # The running server owns the repository write lock, so this command is
 # intentionally routed through the server recorded in .dolt/sql-server.info.

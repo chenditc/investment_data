@@ -145,7 +145,16 @@ def get_daily(trade_date, factor_scales=None):
             print(f"Retrying daily data for {trade_date}: {e}")
             time.sleep(1)
 
-def dump_astock_data():
+def dump_astock_data(end_date=None):
+    now = datetime.datetime.now(ZoneInfo("Asia/Shanghai"))
+    today = now.strftime('%Y%m%d')
+    if end_date is None:
+        end_date = today
+    else:
+        end_date = str(end_date)
+        if (datetime.datetime.strptime(end_date, '%Y%m%d').strftime('%Y%m%d') != end_date
+                or end_date > today):
+            raise ValueError('Stock end date must be YYYYMMDD and cannot be in the future')
     sqlEngine = create_engine('mysql+pymysql://root:@127.0.0.1/investment_data', pool_recycle=3600)
     dbConnection = sqlEngine.raw_connection()
 
@@ -164,12 +173,13 @@ def dump_astock_data():
         verify_adjustment_anchor(dbConnection, latest_trade_date, factor_scales)
     finally:
         dbConnection.close()
-    now = datetime.datetime.now(ZoneInfo("Asia/Shanghai"))
-    end_date = now.strftime('%Y%m%d')
-
+    if latest_trade_date > end_date:
+        raise RuntimeError('Stored stock snapshot is later than the requested collection cutoff')
     trade_date_df = get_trade_cal(latest_trade_date, end_date)
     if latest_trade_date not in trade_date_df["cal_date"].tolist():
         raise RuntimeError("Trading calendar is missing the last stored trading day")
+    if any(not latest_trade_date <= d <= end_date for d in trade_date_df['cal_date']):
+        raise RuntimeError('Stock calendar exceeds the requested collection cutoff')
     # Sort from small to big, so that we process earlier date first
     trade_date_df = trade_date_df.sort_values("cal_date")
     for row in trade_date_df.values.tolist():
@@ -178,7 +188,7 @@ def dump_astock_data():
             continue
         # Tushare publishes daily prices at 15:00-16:00 China time. Wait until
         # 17:00 to avoid treating an intraday or partial response as a full day.
-        if trade_date == end_date and now.hour < 17:
+        if trade_date == today and now.hour < 17:
             print(f"Daily data for {trade_date} is not due until 17:00 Asia/Shanghai")
             break
         print("Downloading", trade_date)

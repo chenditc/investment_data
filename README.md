@@ -101,8 +101,11 @@ export TUSHARE=<Token>
 bash daily_update.sh
 ```
 
-The stock collector uses Asia/Shanghai dates and waits until 17:00 before
-collecting the current trading day's closing prices. Failed requests, missing
+Stock and index collection use Asia/Shanghai dates and wait until 17:00 before
+collecting the current trading day's closing prices. The daily workflow freezes
+one completed-day cutoff for both collectors, even across 17:00 or midnight.
+Standalone index requests also cap their end date at this boundary, preventing
+index-only current-day snapshots before stock collection is due. Failed requests, missing
 expected trading days, and incomplete price/adjustment-factor pairs stop the
 update before it can commit or advance past a missing day.
 

@@ -104,6 +104,7 @@ class DailyUpdateTest(unittest.TestCase):
         clock.datetime.now.return_value = datetime.datetime(
             2026, 11, 6, hour, tzinfo=ZoneInfo("Asia/Shanghai"),
         )
+        clock.datetime.strptime.side_effect = datetime.datetime.strptime
         engine = mock.Mock()
         latest_frame = pd.DataFrame({"tradedate": [pd.Timestamp(latest)]})
         with mock.patch.object(MODULE, "datetime", clock), \
@@ -147,6 +148,28 @@ class DailyUpdateTest(unittest.TestCase):
             self.pro.daily.assert_called_once_with(trade_date="20261105")
             write.assert_called_once()
             self.assertEqual(write.call_args.args[0]["tradedate"].tolist(), ["20261105"] * 2)
+
+    def test_frozen_cutoff_is_retained_after_close(self):
+        with self.database(latest="2026-11-05", dates=("20261105",), hour=18) as (write, _):
+            MODULE.dump_astock_data(end_date="20261105")
+            MODULE.get_trade_cal.assert_called_once_with("20261105", "20261105")
+            self.pro.daily.assert_not_called()
+            write.assert_not_called()
+
+    def test_calendar_cannot_advance_beyond_frozen_cutoff(self):
+        with self.database(latest="2026-11-05", dates=("20261105", "20261106")) as (write, _):
+            with self.assertRaisesRegex(RuntimeError, "exceeds the requested collection cutoff"):
+                MODULE.dump_astock_data(end_date="20261105")
+            self.pro.daily.assert_not_called()
+            write.assert_not_called()
+
+    def test_frozen_cutoff_does_not_suppress_previous_day_backfill(self):
+        self.pro.daily.return_value = prices("20261105")
+        self.pro.adj_factor.return_value = factors("20261105")
+        with self.database(dates=("20261104", "20261105"), hour=18) as (write, _):
+            MODULE.dump_astock_data(end_date="20261105")
+            self.pro.daily.assert_called_once_with(trade_date="20261105")
+            write.assert_called_once()
 
     def test_empty_today_after_publication_window_is_an_error(self):
         self.pro.daily.return_value = pd.DataFrame()

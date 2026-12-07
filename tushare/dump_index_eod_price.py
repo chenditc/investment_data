@@ -4,6 +4,7 @@ import datetime
 import pandas
 import fire
 import time
+from zoneinfo import ZoneInfo
 
 ts.set_token(os.environ["TUSHARE"])
 pro=ts.pro_api()
@@ -39,8 +40,29 @@ def drop_incomplete_price_rows(df, index_name):
 
     return df
 
+def closed_price_date(end_date, now=None):
+    requested = str(end_date)
+    parsed = datetime.datetime.strptime(requested, '%Y%m%d').date()
+    if parsed.strftime('%Y%m%d') != requested:
+        raise ValueError('Index end date must use YYYYMMDD')
+    now = (now or datetime.datetime.now(ZoneInfo('Asia/Shanghai'))).astimezone(ZoneInfo('Asia/Shanghai'))
+    due = now.date() if now.hour >= 17 else now.date() - datetime.timedelta(days=1)
+    return min(parsed, due).strftime('%Y%m%d')
+
+
 def dump_index_data(start_date="19900101", end_date="20500101", skip_exists=True):
+    start_date = str(start_date)
+    if datetime.datetime.strptime(start_date, '%Y%m%d').strftime('%Y%m%d') != start_date:
+        raise ValueError('Index start date must use YYYYMMDD')
+    end_date = closed_price_date(end_date)
+    if start_date > end_date:
+        raise ValueError('Index start date is after the completed-day cutoff')
     trade_date_df = get_trade_cal(start_date, end_date)
+    dates = trade_date_df['cal_date'].tolist()
+    if len(dates) != len(set(dates)) or any(
+            not isinstance(d, str) or len(d) != 8 or not d.isdigit()
+            or not start_date <= d <= end_date for d in dates):
+        raise ValueError('Index calendar exceeds the requested completed-day window')
 
     if not os.path.exists(f"{file_path}/index/"):
         os.makedirs(f"{file_path}/index/")
@@ -49,13 +71,16 @@ def dump_index_data(start_date="19900101", end_date="20500101", skip_exists=True
         print(f"Processing {index_name}")
         filename = f'{file_path}/index/{index_name}.csv'
         result_df_list = []
-        for time_slice in range(int(len(trade_date_df)/4000) + 1):
-            start_date = trade_date_df["cal_date"][time_slice * 4000]
-            end_index = min((time_slice+1) * 4000 - 1, len(trade_date_df) - 1)
-            end_date = trade_date_df["cal_date"][end_index]
-            df = pro.index_daily(ts_code=index_name, start_date = start_date, end_date=end_date)
+        for offset in range(0, len(trade_date_df), 4000):
+            slice_start = trade_date_df['cal_date'].iloc[offset]
+            end_index = min(offset + 3999, len(trade_date_df) - 1)
+            slice_end = trade_date_df['cal_date'].iloc[end_index]
+            df = pro.index_daily(ts_code=index_name, start_date=slice_start, end_date=slice_end)
             if df.empty:
                 continue
+            if (not df['ts_code'].eq(index_name).all()
+                    or not df['trade_date'].map(lambda d: isinstance(d, str) and slice_start <= d <= slice_end).all()):
+                raise ValueError(f'Index response exceeds the requested completed-day window: {index_name}')
             result_df_list.append(df)
         if len(result_df_list) == 0:
             continue
