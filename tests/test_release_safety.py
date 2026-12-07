@@ -1119,7 +1119,17 @@ class StaticSafetyContractTest(unittest.TestCase):
                 write_executable(
                     bin_dir,
                     "python3",
-                    "exit 1\n" if case == "update-fails" else "exit 0\n",
+                    'if [[ $# == 1 && "$1" == - ]]; then\n'
+                    '  [[ "$TEST_CASE" != clock-fails ]] || exit 1\n'
+                    "  printf '%s\\n' '20260721'\n"
+                    '  exit 0\n'
+                    'fi\n'
+                    '[[ "$TEST_CASE" != update-fails ]] || exit 1\n'
+                    'case "$1" in\n'
+                    '  */dump_index_eod_price.py|*/update_a_stock_eod_price_to_latest.py)\n'
+                    '    printf "%s\\n" "$*" >>"$CUTOFF_ARGUMENTS" ;;\n'
+                    'esac\n'
+                    'exit 0\n',
                 )
                 for name in ("sleep", "ls"):
                     write_executable(bin_dir, name, "exit 0\n")
@@ -1136,6 +1146,7 @@ class StaticSafetyContractTest(unittest.TestCase):
                         "REGULAR_SQL_SENTINEL": str(regular_sql_sentinel),
                         "DAILY_UPDATE_RESULT_FILE": str(update_result),
                         "TEST_CASE": case,
+                        "CUTOFF_ARGUMENTS": str(root / f"cutoff-args-{case}"),
                     },
                 ), sentinel.exists(), server_sentinel.exists(), regular_sql_sentinel.exists(), update_result
 
@@ -1145,6 +1156,10 @@ class StaticSafetyContractTest(unittest.TestCase):
             self.assertFalse(server_running)
             self.assertTrue(regular_sql_called)
             self.assertEqual(update_result.read_text(), "unchanged\n")
+            self.assertEqual((root / 'cutoff-args-acquired').read_text().splitlines(), [
+                '/investment_data/tushare/dump_index_eod_price.py --end_date=20260721',
+                '/investment_data/tushare/update_a_stock_eod_price_to_latest.py --end_date=20260721',
+            ])
 
             changed, mutation_called, server_running, regular_sql_called, update_result = run_case("changed")
             self.assertEqual(changed.returncode, 0, changed.stderr)
@@ -1163,6 +1178,13 @@ class StaticSafetyContractTest(unittest.TestCase):
             failed, mutation_called, server_running, regular_sql_called, update_result = run_case("update-fails")
             self.assertNotEqual(failed.returncode, 0)
             self.assertTrue(mutation_called)
+            self.assertFalse(server_running)
+            self.assertFalse(regular_sql_called)
+            self.assertFalse(update_result.exists())
+
+            failed, mutation_called, server_running, regular_sql_called, update_result = run_case("clock-fails")
+            self.assertNotEqual(failed.returncode, 0)
+            self.assertFalse(mutation_called)
             self.assertFalse(server_running)
             self.assertFalse(regular_sql_called)
             self.assertFalse(update_result.exists())
