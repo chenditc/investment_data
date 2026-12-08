@@ -20,14 +20,7 @@ fi
   && dolt clone --depth 32 --branch master chenditc/investment_data investment_data
 cd "${DOLT_DIR}/investment_data"
 # Use one completed-day window even when this run crosses 17:00 or midnight.
-collection_end_date=$(python3 - <<'PY'
-import datetime
-from zoneinfo import ZoneInfo
-now = datetime.datetime.now(ZoneInfo('Asia/Shanghai'))
-last = now.date() if now.hour >= 17 else now.date() - datetime.timedelta(days=1)
-print(last.strftime('%Y%m%d'))
-PY
-)
+collection_end_date=$(python3 /investment_data/ops/collection_window.py)
 readonly collection_end_date
 dolt fetch origin master
 dolt reset --hard origin/master

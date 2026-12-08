@@ -1119,7 +1119,7 @@ class StaticSafetyContractTest(unittest.TestCase):
                 write_executable(
                     bin_dir,
                     "python3",
-                    'if [[ $# == 1 && "$1" == - ]]; then\n'
+                    'if [[ $# == 1 && "$1" == /investment_data/ops/collection_window.py ]]; then\n'
                     '  [[ "$TEST_CASE" != clock-fails ]] || exit 1\n'
                     "  printf '%s\\n' '20260721'\n"
                     '  exit 0\n'

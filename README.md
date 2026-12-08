@@ -104,6 +104,12 @@ bash daily_update.sh
 Stock and index collection use Asia/Shanghai dates and wait until 17:00 before
 collecting the current trading day's closing prices. The daily workflow freezes
 one completed-day cutoff for both collectors, even across 17:00 or midnight.
+If a run reaches this cutoff selection between 16:00 and 17:00 on a confirmed
+trading day, it waits until 17:00 (at most one hour), then collects that day's
+closing data in the same delivered run. This covers a late pre-close trigger
+even if subsequent scheduled events are missing. The provider calendar must
+confirm the trading day; an ambiguous response or a stalled clock fails before
+source mutation. Other hours and closed days retain the existing cutoff behavior.
 Standalone index requests also cap their end date at this boundary, preventing
 index-only current-day snapshots before stock collection is due. Failed requests, missing
 expected trading days, and incomplete price/adjustment-factor pairs stop the
