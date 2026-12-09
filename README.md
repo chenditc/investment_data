@@ -122,6 +122,16 @@ with their reference dates and captured factor values. Collection aligns both
 anchor checks and new adjusted closes to the registered canonical basis; the
 existing restatement tolerance remains unchanged. Existing securities without
 a registered scale must pass a separate historical anchor check before import.
+One reviewed provider correction is recorded in
+`ops/reviewed_factor_anchor_20261208.json`: `600185.SH` on 2026-12-08 changed
+from provider factor 7.3040 to 7.3041 while both old and revised canonical
+closing prices round to 33.74. Its checksum-pinned record accepts only the exact
+stored close/adjusted-close, date, revised factor and registered scale; the
+reconciler additionally requires the recorded published source commit. This
+acknowledges that historical anchor without rewriting it or widening the
+general tolerance. New days use current provider factors and the existing
+registered scale. The approval is included in the reconciliation audit receipt;
+other symbols, dates, values and further revisions still fail closed.
 For the audited 2026-11-23 incident, manually dispatch `data_update.yml` on
 `main` with `operation=install-provider-scale-2026-11-23`. The pinned installer
 checks its source commit and reference values, records the plan in Dolt, and

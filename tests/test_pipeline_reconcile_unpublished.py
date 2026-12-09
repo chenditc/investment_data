@@ -127,6 +127,28 @@ class RealDoltReconciliationTest(unittest.TestCase):
         self.assertEqual(self.reconcile()['result'],'unchanged');self.assertEqual(self.current(),22)
         self.assertEqual(self.db.query('SELECT COUNT(*) n FROM dolt_status')[0]['n'],0)
 
+    def test_reviewed_anchor_receipt_is_bound_to_unchanged_published_prices(self):
+        from ops import reviewed_factor_anchor as review
+        record={'id':'fixture-reviewed-anchor','symbol':'000001.SZ','trade_date':'20261124',
+                'close':10.,'stored_adjclose':20.,'registered_scale':2.,
+                'revised_provider_factor':1.00002,'aligned_revised_factor':2.00004,
+                'canonical_adjclose':20.,'canonical_link_ratio':1.,
+                'published_source_commit':self.published['commit']}
+        payload=json.dumps(record).encode()
+        self.inputs['adj_factor','20261124'][0]['adj_factor']=1.00002
+        path=Path(self.temp.name)/'review.json';path.write_bytes(payload)
+        with mock.patch.object(review,'RECORD',path), \
+                mock.patch.object(review,'RECORD_SHA256',hashlib.sha256(payload).hexdigest()):
+            result=self.reconcile()
+        self.assertEqual(result['reviewed_anchor_restatements'][0]['id'],record['id'])
+        receipt=self.db.query('SELECT report_json,plan_sha256 FROM ts_provider_reconciliation')[0]
+        audit=json.loads(receipt['report_json'])
+        self.assertEqual(audit['reviewed_anchor_restatements'],result['reviewed_anchor_restatements'])
+        self.assertEqual(module.digest(audit),receipt['plan_sha256'])
+        self.assertEqual(self.db.query("SELECT adjclose FROM ts_a_stock_eod_price WHERE symbol='000001.SZ' AND tradedate='2026-11-24'")[0]['adjclose'],20.)
+        self.assertEqual(self.db.query("SELECT adjclose FROM final_a_stock_eod_price WHERE symbol='SZ000001' AND tradedate='2026-11-24'")[0]['adjclose'],20.)
+        self.assertEqual(self.current(),22.)
+
     def test_server_protocol_string_counts_do_not_look_like_changes(self):
         original=self.db.query
         def routed(sql):
