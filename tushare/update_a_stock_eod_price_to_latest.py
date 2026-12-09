@@ -97,6 +97,23 @@ def verify_adjustment_anchor(connection, trade_date, factor_scales=None):
     old_factor = merged['adjclose'] / merged['close']
     changed = (old_factor - merged['adj_factor']).abs() > merged['adj_factor'].abs() * 0.00001 + 0.000001
     if changed.any():
+        import importlib.util
+        from pathlib import Path
+        helper_path = Path(__file__).resolve().parents[1] / 'ops/reviewed_factor_anchor.py'
+        spec = importlib.util.spec_from_file_location('reviewed_factor_anchor', helper_path)
+        helper = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(helper)
+        reviewed_anchor = helper.reviewed_anchor
+        for i in merged.index[changed]:
+            row = merged.loc[i]
+            scale, effective = (factor_scales or {}).get(row['symbol'], (1.0, '00000000'))
+            scale = scale if trade_date >= effective else 1.0
+            reviewed = reviewed_anchor(row['symbol'], trade_date, row['close'],
+                                       row['adjclose'], row['adj_factor'], scale)
+            if reviewed:
+                changed.loc[i] = False
+                print(json.dumps({'reviewed_anchor_restatement': reviewed}, sort_keys=True))
+    if changed.any():
         symbols = ', '.join(merged.loc[changed, 'symbol'].head(10))
         details = [
             {'symbol': merged.loc[i, 'symbol'], 'stored_factor': float(old_factor.loc[i]),

@@ -13,6 +13,7 @@ from zoneinfo import ZoneInfo
 
 from ops.install_provider_scale_20261123 import Database
 from ops.source_certificate import INDICES, verify
+from ops.reviewed_factor_anchor import reviewed_anchor
 
 REPO = 'chenditc/investment_data'
 AUDIT = 'ts_provider_reconciliation'
@@ -158,10 +159,13 @@ def bars(db,table,date,commit=None):
     return result
 
 
-def anchor(bar,factor,scale):
+def anchor(bar,factor,scale,published_commit=None):
     value=float(factor)*float(scale);stored=float(bar['adjclose'])/float(bar['close'])
     if (not math.isfinite(value) or value<=0 or not math.isfinite(stored)
             or abs(stored-value)>abs(value)*.00001+.000001):
+        reviewed=reviewed_anchor(bar['symbol'],bar.get('tradedate',''),bar['close'],
+                                 bar['adjclose'],value,scale,published_commit)
+        if reviewed:return reviewed
         raise ValueError('Trusted provider adjustment anchor changed: '+bar['symbol'])
 
 
@@ -212,11 +216,12 @@ def make_plan(db,published,provider,now=None):
             raise ValueError('Invalid registered factor conversion')
     trusted=bars(db,'ts_a_stock_eod_price',cutoff,base)
     previous=provider.get('adj_factor',trade_date=cutoff.replace('-',''))
-    checked=set()
+    checked=set();reviewed_restatements=[]
     for symbol,bar in trusted.items():
         if symbol in INDICES:continue
         if symbol not in previous:raise ValueError('Published stock anchor missing from provider')
-        anchor(bar,previous[symbol]['adj_factor'],scales.get(symbol,{}).get('scale',1))
+        reviewed=anchor(bar,previous[symbol]['adj_factor'],scales.get(symbol,{}).get('scale',1),base)
+        if reviewed:reviewed_restatements.append(reviewed)
         checked.add(symbol)
     links={}
     for row in db.query('SELECT link_symbol,w_symbol,adj_ratio FROM ts_link_table'):
@@ -301,7 +306,8 @@ def make_plan(db,published,provider,now=None):
                      'canonical_cells':sum(not same(r['old_final'],r['final']) for r in day_changes)})
         before[date]={'raw':raw,'canonical':final}
     return {'published':published,'source_base':db.query("SELECT DOLT_HASHOF('HEAD') h")[0]['h'],
-            'days':days,'changes':changes,'inputs':provider.inputs,'before':before}
+            'days':days,'changes':changes,'inputs':provider.inputs,'before':before,
+            'reviewed_anchor_restatements':reviewed_restatements}
 
 
 def check_result(db,plan):
@@ -354,7 +360,8 @@ def reconcile(db,published=None,provider=None,now=None,authority=check_authority
         path=Path(temporary)/'reconcile.sql';path.write_text('\n'.join(statements));db.run('sql','--file',str(path))
     check_result(db,plan)
     return {'result':'reconciled','published':published,'source_base':plan['source_base'],
-            'plan_sha256':plan_hash,'days':plan['days'],'provider_inputs':plan['inputs']}
+            'plan_sha256':plan_hash,'days':plan['days'],'provider_inputs':plan['inputs'],
+            'reviewed_anchor_restatements':plan.get('reviewed_anchor_restatements',[])}
 
 
 def main():

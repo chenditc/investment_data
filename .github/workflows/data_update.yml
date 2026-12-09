@@ -10,7 +10,6 @@ on:
         type: choice
         options:
           - update
-          - diagnose-factor-20261209
           - install-provider-scale-2026-11-23
           - repair-provider-rows-2026-11-24
   schedule:
@@ -22,7 +21,6 @@ concurrency:
 
 jobs:
   update-data:
-    if: ${{ inputs.operation != 'diagnose-factor-20261209' }}
     runs-on: ubuntu-latest
     timeout-minutes: 120
     permissions:
@@ -294,20 +292,3 @@ jobs:
           fi
           sleep "$((attempt * 10))"
         done
-
-  diagnose-factor:
-    if: ${{ inputs.operation == 'diagnose-factor-20261209' && github.event_name == 'workflow_dispatch' }}
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
-    permissions:
-      contents: read
-    steps:
-      - uses: actions/checkout@v4
-      - name: Read provider factors without opening a database
-        env:
-          TUSHARE: ${{ secrets.TUSHARE }}
-        run: python3 ops/diagnose_factor_20261209.py
-      - uses: actions/upload-artifact@v4
-        with:
-          name: factor-diagnostics-20261209
-          path: factor-diagnostics
