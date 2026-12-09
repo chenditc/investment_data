@@ -1,0 +1,45 @@
+{
+  "id": "600567.SH-2026-12-08-provider-tail-revision",
+  "symbol": "600567.SH",
+  "trade_date": "20261208",
+  "close": 0.98,
+  "stored_adjclose": 4.130112020931226,
+  "registered_scale": 1.0000711946461627,
+  "prior_provider_factor": 4.2141,
+  "revised_provider_factor": 4.2138,
+  "aligned_revised_factor": 4.2141,
+  "canonical_adjclose": 4.13,
+  "canonical_link_ratio": 1.0,
+  "published_source_commit": "kfs3ajve0uhdtv01tbptsssoaoao14pa",
+  "published_release_tag": "2026-12-08",
+  "published_manifest_sha256": "sha256:157b2c3d774b2ff9912f4ce1f5b05950c5ffa631caea5bc5abd2b36c290a2110",
+  "provider_evidence_run": 48344402369,
+  "provider_evidence_commit": "1c2963bb8a779e421cfe42af487dece5ddfb2988",
+  "reason": "Reviewed provider tail-digit historical revision. Published canonical anchor rounds identically; retain every published financial cell and use current provider factors for new days. This record grants no write authority and does not widen general restatement tolerance.",
+  "provider_inputs": [
+    {
+      "file": "adj_factor-20261111.json",
+      "sha256": "573dbf88f90a0bd1a0f02f42eb9465a1aacfdfaa2f3404d98d0791d47dd9df15"
+    },
+    {
+      "file": "adj_factor-20261207.json",
+      "sha256": "9356ab594708dc60437b22d0dd6499ee64160169263551a85ef8d0cecbbe6634"
+    },
+    {
+      "file": "adj_factor-20261208.json",
+      "sha256": "3e6343b875e4ec79082b4b0949b7bf7842b85856c6ebeeabb2a04a4b4d4e6e4a"
+    },
+    {
+      "file": "adj_factor-20261209.json",
+      "sha256": "28ac853d83dbb54692fe300aa970ee38d8ba6d6159e5b53b630aecd9c8a162fc"
+    },
+    {
+      "file": "daily-20261208.json",
+      "sha256": "9fcfc32cb97a25ce355f02505d691611f3557fdb8865351284ebbe1aaeb5624c"
+    },
+    {
+      "file": "daily-20261209.json",
+      "sha256": "86b82049db2e5fcd2d7d8be504d20db456862109c1f8b6abf197e301ca15cd6a"
+    }
+  ]
+}
