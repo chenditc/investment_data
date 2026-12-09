@@ -6,3 +6,4 @@
 .sqlhistory
 *.log
 *.out
+!tests/fixtures/provider_anchor_20261208.csv
