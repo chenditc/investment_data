@@ -125,6 +125,7 @@ class RealDoltReconciliationTest(unittest.TestCase):
         self.assertEqual(module.digest(json.loads(receipt['report_json'])),receipt['plan_sha256'])
         self.commit('reconciled')
         self.assertEqual(self.reconcile()['result'],'unchanged');self.assertEqual(self.current(),22)
+        self.assertEqual(self.db.query('SELECT COUNT(*) n FROM dolt_status')[0]['n'],0)
 
     def test_reviewed_anchor_receipt_is_bound_to_unchanged_published_prices(self):
         from ops import reviewed_factor_anchor as review
@@ -147,7 +148,6 @@ class RealDoltReconciliationTest(unittest.TestCase):
         self.assertEqual(self.db.query("SELECT adjclose FROM ts_a_stock_eod_price WHERE symbol='000001.SZ' AND tradedate='2026-11-24'")[0]['adjclose'],20.)
         self.assertEqual(self.db.query("SELECT adjclose FROM final_a_stock_eod_price WHERE symbol='SZ000001' AND tradedate='2026-11-24'")[0]['adjclose'],20.)
         self.assertEqual(self.current(),22.)
-        self.assertEqual(self.db.query('SELECT COUNT(*) n FROM dolt_status')[0]['n'],0)
 
     def test_server_protocol_string_counts_do_not_look_like_changes(self):
         original=self.db.query
