@@ -1,4 +1,5 @@
 import copy
+import csv
 import hashlib
 import json
 from pathlib import Path
@@ -106,3 +107,48 @@ class ReviewedFactorAnchorTest(unittest.TestCase):
             frame = collector.get_daily('20261209', {'600185.SH': (r['registered_scale'], '20261123')})
         self.assertAlmostEqual(frame['adj_close'].iloc[0], 4.49 * 7.3041 * r['registered_scale'])
         self.assertEqual(frame['adj_factor'].iloc[0], r['aligned_revised_factor'])
+
+    def test_second_review_is_exact_and_does_not_change_canonical_cents(self):
+        r = json.loads(review.SECOND_RECORD.read_bytes())
+        args = [r['symbol'], r['trade_date'], r['close'], r['stored_adjclose'],
+                r['aligned_revised_factor'], r['registered_scale']]
+        result = review.reviewed_anchor(*args, published_commit=r['published_source_commit'])
+        self.assertEqual(result['id'], r['id'])
+        self.assertEqual(result['evidence_sha256'], review.SECOND_RECORD_SHA256)
+        for index, value in [(1, '20261209'), (2, .99), (3, 4.129818),
+                             (4, 4.2144), (5, 1.)]:
+            changed = list(args); changed[index] = value
+            self.assertIsNone(review.reviewed_anchor(*changed))
+        self.assertIsNone(review.reviewed_anchor(*args, published_commit='a' * 32))
+
+    def cohort(self):
+        path = Path(__file__).parent / 'fixtures/provider_anchor_20261208.csv'
+        self.assertEqual(hashlib.sha256(path.read_bytes()).hexdigest(),
+                         '067becd855b9bb31e7cb1c214cea70ea73ff776a3d53da61006aab9ac817ec5b')
+        with path.open() as stream:
+            rows = list(csv.DictReader(stream))
+        self.assertEqual(len(rows), 5579)
+        self.assertEqual(len({r['symbol'] for r in rows}), 5579)
+        return rows
+
+    def test_entire_captured_published_cohort_has_exactly_two_reviewed_changes(self):
+        accepted = []
+        for r in self.cohort():
+            bar = {k: r[k] for k in ('symbol', 'tradedate', 'close', 'adjclose')}
+            result = reconciliation.anchor(bar, float(r['provider_factor']), float(r['scale']),
+                                             self.record['published_source_commit'])
+            if result:
+                accepted.append(result['id'])
+        self.assertEqual(accepted, ['600185.SH-2026-12-08-provider-tail-revision',
+                                    '600567.SH-2026-12-08-provider-tail-revision'])
+
+    def test_collector_checks_the_entire_captured_published_cohort(self):
+        rows = self.cohort()
+        stored = pd.DataFrame([{k: float(r[k]) if k != 'symbol' else r[k]
+                               for k in ('symbol', 'close', 'adjclose')} for r in rows])
+        fresh = pd.DataFrame([{'ts_code': r['symbol'], 'trade_date': '20261208',
+                               'adj_factor': float(r['provider_factor'])} for r in rows])
+        scales = {r['symbol']: (float(r['scale']), '20261123') for r in rows}
+        with mock.patch.object(collector.pandas, 'read_sql', return_value=stored), \
+                mock.patch.object(collector.pro, 'adj_factor', return_value=fresh):
+            collector.verify_adjustment_anchor(mock.Mock(), '20261208', scales)
