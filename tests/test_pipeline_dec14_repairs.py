@@ -2,8 +2,11 @@ import datetime
 import os
 from pathlib import Path
 import shutil
+import socket
+import subprocess
 import sys
 import tempfile
+import time
 import unittest
 from unittest.mock import Mock, patch
 
@@ -54,6 +57,21 @@ class Dec14RepairsTest(unittest.TestCase):
         self.db.run("add", "-A")
         self.db.run("commit", "-m", "Original publication")
         base = self.db.query("SELECT DOLT_HASHOF('HEAD') h")[0]["h"]
+        with socket.socket() as listener:
+            listener.bind(("127.0.0.1", 0))
+            port = listener.getsockname()[1]
+        server = subprocess.Popen(
+            [self.db.binary, "sql-server", "--host", "127.0.0.1", "--port", str(port)],
+            cwd=self.db.path, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+        )
+        self.addCleanup(server.wait, 15)
+        self.addCleanup(server.terminate)
+        for _ in range(50):
+            if (self.db.path / ".dolt/sql-server.info").is_file():
+                break
+            self.assertIsNone(server.poll())
+            time.sleep(0.1)
+        self.assertEqual(self.db.query("SELECT 1 AS n"), [{"n": "1"}])
         daily = {"open": 3.53, "high": 3.67, "low": 3.5, "close": 3.53,
                  "vol": 121471, "amount": 43459.871}
         authorize = Mock()
@@ -67,8 +85,9 @@ class Dec14RepairsTest(unittest.TestCase):
                 (ex_rights.CANONICAL_TABLE, 11.53, 12.10),
             ]:
                 diff = f"DOLT_DIFF('{base}','WORKING','{table}')"
-                self.assertEqual(self.db.query(f"SELECT from_adjclose, to_adjclose FROM {diff}"),
-                                 [{"from_adjclose": old, "to_adjclose": new}])
+                changed, = self.db.query(f"SELECT from_adjclose, to_adjclose FROM {diff}")
+                self.assertEqual(float(changed["from_adjclose"]), old)
+                self.assertEqual(float(changed["to_adjclose"]), new)
                 allowed = ex_rights.reviewed_diff(table, {"commit": base, "date": ex_rights.DATE})
                 self.assertEqual(len(self.db.query(f"SELECT * FROM {diff} WHERE {allowed}")), 1)
             ex_rights.repair(self.db, Mock(side_effect=AssertionError("must be idempotent")), authorize)

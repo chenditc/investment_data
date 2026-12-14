@@ -47,7 +47,8 @@ def repair(db, load_provider, authorize):
     def row(table, symbol, as_of=""):
         rows = db.query(f"""SELECT {','.join(UNADJUSTED_FIELDS)}, adjclose
             FROM {table}{as_of} WHERE symbol='{symbol}' AND tradedate='{DATE}'""")
-        return rows[0] if rows else None
+        # Dolt's JSON output returns SQL server numbers as strings.
+        return {field: float(value) for field, value in rows[0].items()} if rows else None
 
     current = row(RAW_TABLE, STOCK)
     if current is None or current["adjclose"] != RAW_BEFORE:
@@ -63,7 +64,8 @@ def repair(db, load_provider, authorize):
         raise ValueError("Unexpected prices in the reviewed correction base")
     link = db.query(f"SELECT w_symbol,adj_ratio FROM ts_link_table WHERE link_symbol='{STOCK}'")
     scale = db.query(f"SELECT scale FROM ts_provider_factor_scale WHERE symbol='{STOCK}'")
-    if link != [{"w_symbol": CANONICAL, "adj_ratio": 1}] or scale != [{"scale": REGISTERED_SCALE}]:
+    if (len(link) != 1 or link[0]["w_symbol"] != CANONICAL or float(link[0]["adj_ratio"]) != 1
+            or len(scale) != 1 or float(scale[0]["scale"]) != REGISTERED_SCALE):
         raise ValueError("The registered price basis for 000972 changed")
     factor, daily = load_provider()
     if factor != PROVIDER_FACTOR or not math.isclose(
