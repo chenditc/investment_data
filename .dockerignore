@@ -7,3 +7,4 @@
 *.log
 *.out
 !tests/fixtures/provider_anchor_20261208.csv
+!ops/index_constituents_20261214.csv

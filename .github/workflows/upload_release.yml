@@ -14,6 +14,10 @@ on:
           - build
           - repair-2026-07-20
           - repair-2026-11-08
+      repair_tag:
+        description: Existing release date to rebuild as an artifact (build only)
+        required: false
+        type: string
   schedule:
     - cron: '47 10 * * *' # 18:47 Asia/Shanghai: early fresh-data opportunity
     - cron: '17 11,12 * * *' # 19:17 and 20:17 Asia/Shanghai: staggered fallbacks
@@ -152,6 +156,7 @@ jobs:
           PUBLICATION_IMAGE_DIGEST: ${{ steps.image.outputs.digest }}
           PUBLICATION_BAKED_REPOSITORY_REVISION: ${{ steps.image.outputs.repository_revision }}
           PUBLICATION_BAKED_QLIB_REVISION: ${{ steps.image.outputs.qlib_revision }}
+          REPAIR_ARTIFACT_TAG: ${{ inputs.repair_tag }}
         run: |
           set -euo pipefail
           docker rm -f upload_tar >/dev/null 2>&1 || true
@@ -203,6 +208,7 @@ jobs:
             -e PUBLICATION_IMAGE_DIGEST \
             -e PUBLICATION_BAKED_REPOSITORY_REVISION \
             -e PUBLICATION_BAKED_QLIB_REVISION \
+            -e REPAIR_ARTIFACT_TAG \
             -e MALLOC_ARENA_MAX=2 \
             -e OMP_NUM_THREADS=1 \
             -e OPENBLAS_NUM_THREADS=1 \

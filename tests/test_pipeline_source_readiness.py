@@ -17,10 +17,10 @@ TABLES = [
 
 def response():
     hashes = {table: str(i) * 32 for i, table in enumerate(TABLES)}
-    values = ["2026-12-03", json.dumps(hashes), "a" * 40, *hashes.values()]
+    values = ["2026-12-03", json.dumps(hashes), "a" * 40, *hashes.values(), "absent"]
     return {"data": {"sqlSelect": {
         "queryExecutionStatus": "Success",
-        "columns": [{"name": name} for name in ["d", "j", "r", *[f"t{i}" for i in range(7)]]],
+        "columns": [{"name": name} for name in ["d", "j", "r", *[f"t{i}" for i in range(8)]]],
         "rows": [{"columnValues": [{"displayValue": value} for value in values]}],
     }}}
 
@@ -70,6 +70,18 @@ class SourceReadinessTest(unittest.TestCase):
         result, _ = self.query(fixture)
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(result.stdout, "unverified\n")
+
+    def test_official_constituents_must_match_the_certificate_when_present(self):
+        fixture = response()
+        values = fixture["data"]["sqlSelect"]["rows"][0]["columnValues"]
+        values[-1]["displayValue"] = "a" * 32
+        result, _ = self.query(fixture)
+        self.assertEqual(result.stdout, "unverified\n")
+        protected = json.loads(values[1]["displayValue"])
+        protected["ts_index_constituent"] = "a" * 32
+        values[1]["displayValue"] = json.dumps(protected)
+        result, _ = self.query(fixture)
+        self.assertEqual(result.stdout, "verified\n")
 
     def test_each_protected_table_mismatch_needs_collection(self):
         for index, table in enumerate(TABLES):

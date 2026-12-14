@@ -3,3 +3,4 @@ baostock
 SQLAlchemy==2.0.29
 pymysql
 fire
+xlrd==2.0.2

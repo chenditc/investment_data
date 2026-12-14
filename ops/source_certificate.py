@@ -13,6 +13,7 @@ from ops.install_provider_scale_20261123 import Database
 TABLE = 'ts_collection_verification'
 TABLES = ('ts_a_stock_eod_price', 'final_a_stock_eod_price', 'ts_link_table',
           'ts_index_weight', 'ts_provider_factor_scale', 'ts_provider_factor_scale_manifest')
+OPTIONAL_TABLES = ('ts_provider_reconciliation', 'ts_index_constituent')
 REQUIRED_FROM = '2026-11-24'
 INDICES = {'399300.SZ','000300.SH','000905.SH','000906.SH','000852.SH','000985.SH'}
 
@@ -25,7 +26,7 @@ def latest_date(db):
 def table_hashes(db):
     result = {}
     tables = {next(iter(r.values())) for r in db.query('SHOW TABLES')}
-    protected = TABLES + (('ts_provider_reconciliation',) if 'ts_provider_reconciliation' in tables else ())
+    protected = TABLES + tuple(table for table in OPTIONAL_TABLES if table in tables)
     for table in protected:
         value = db.query("SELECT DOLT_HASHOF_TABLE('%s') h" % table)[0]['h']
         if not re.fullmatch('[0-9a-v]{32}', value):

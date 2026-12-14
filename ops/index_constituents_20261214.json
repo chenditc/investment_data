@@ -1,0 +1,26 @@
+{
+  "trade_date": "2026-12-14",
+  "indices": {
+    "399300.SZ": {
+      "sha256": "9f691196f3a316c03dcea82c441ae8afd84cc4e7c242854fd812bcca6f01d1d7",
+      "url": "https://oss-ch.csindex.com.cn/static/html/csindex/public/uploads/file/autofile/cons/000300cons.xls"
+    },
+    "000905.SH": {
+      "sha256": "5511d68e42d31a842df3ab0471a5bb709689e6bb223c0b10fb76bfe724c33ec6",
+      "url": "https://oss-ch.csindex.com.cn/static/html/csindex/public/uploads/file/autofile/cons/000905cons.xls"
+    },
+    "000906.SH": {
+      "sha256": "e5d945ceab7e8118fde49adb66e15e06fbeffacc76ffb1320bb5dc6cece67f93",
+      "url": "https://oss-ch.csindex.com.cn/static/html/csindex/public/uploads/file/autofile/cons/000906cons.xls"
+    },
+    "000852.SH": {
+      "sha256": "780446c98099bd62daf12917a86916640e04c0e3a2f047e0590f567a312c8537",
+      "url": "https://oss-ch.csindex.com.cn/static/html/csindex/public/uploads/file/autofile/cons/000852cons.xls"
+    },
+    "000985.SH": {
+      "sha256": "0b9d2867b1a37ae471ad3be13e306c6ffc0fc4737817eaa43e33d70942a5e3f2",
+      "url": "https://oss-ch.csindex.com.cn/static/html/csindex/public/uploads/file/autofile/cons/000985cons.xls"
+    }
+  },
+  "csv_sha256": "8c239983663485b2d43400abd1c724356979b9ae4900e2203e363db99355456c"
+}

@@ -54,6 +54,12 @@ Index instruments files contain `symbol`, inclusive start date, and inclusive
 end date. Continuous membership is stored as one interval; a symbol can have
 multiple rows if it leaves the index and later returns. Historical members
 remain in the file even when they are absent from the latest index snapshot.
+The exporter uses dated constituent lists from CSI for membership, with
+historical Tushare weight snapshots as a fallback. Both are stored in Dolt.
+The official list takes precedence when both sources have a snapshot for the
+same date. A file published after the export can appear in a subsequent
+package with its original effective date. The weight table continues to hold
+only weights supplied by the provider.
 
 # Developement Setup
 If you want to contribute to the set of scripts or the data, here is what you should do to set up a dev environment.
@@ -82,6 +88,8 @@ preflight, selects the current Dolt snapshot, and uploads both canonical files
 as a `qlib-source-repair-<run-id>` Actions artifact. Its manifest records the
 image digest and source commits. The artifact is retained for 14 days; normal
 scheduled publication continues to create dated releases.
+Set the optional `repair_tag` to rebuild an earlier release date whose target
+trading day still matches the certified Dolt snapshot being exported.
 
 The standalone diagnostic grammar is `bash dump_qlib_bin.sh [WORKING_DIR [QLIB_REPOSITORY]]`.
 It always creates and validates `qlib_bin.tar.gz` together with

@@ -48,7 +48,9 @@ class IndexTransitionsTest(unittest.TestCase):
             values=','.join(f"('399300.SZ','{symbol}','{date}')" for date,symbols in [('2026-01-30',base),('2026-02-27',changed),('2026-03-31',base)] for symbol in symbols)
             run('sql','-q','INSERT INTO ts_index_weight VALUES '+values)
             engine=mock.Mock();session=[]
-            engine.raw_connection.return_value.cursor.return_value.execute.side_effect=lambda sql:session.append(sql)
+            cursor=engine.raw_connection.return_value.cursor.return_value
+            cursor.execute.side_effect=lambda sql:session.append(sql) if sql.startswith('SET ') else None
+            cursor.fetchone.return_value=None
             def read(sql,connection):
                 result=json.loads(run('sql','-r','json','-q',';'.join(session+[sql])))
                 return pd.DataFrame(result['rows'])
@@ -60,5 +62,18 @@ class IndexTransitionsTest(unittest.TestCase):
             self.assertIn('SZ000151\t2026-02-27\t2026-03-30\n',text)
             self.assertIn('SZ000001\t2026-01-30\t2026-03-31\n',text)
             self.assertEqual(len(text.splitlines()),152)
+
+            with mock.patch.dict(module.INDEX_MAP,{'csi300':'399300.SZ'},clear=True),mock.patch.dict(os.environ,{'QLIB_INDEX_DIR':str(out)}),mock.patch.object(module,'create_engine',return_value=engine),mock.patch.object(module.pd,'read_sql_query',side_effect=read):
+                module.dump_all_to_sqlib_source(target_trade_date='2026-03-30')
+                before_official = (out/'csi300.txt').read_text()
+            run('sql','-q','CREATE TABLE ts_index_constituent (index_code VARCHAR(16),stock_code VARCHAR(16),trade_date DATE,PRIMARY KEY(index_code,trade_date,stock_code))')
+            run('sql','-q',"INSERT INTO ts_index_constituent VALUES ('399300.SZ','000152.SZ','2026-03-31')")
+            cursor.fetchone.return_value=('ts_index_constituent',)
+            with mock.patch.dict(module.INDEX_MAP,{'csi300':'399300.SZ'},clear=True),mock.patch.dict(os.environ,{'QLIB_INDEX_DIR':str(out)}),mock.patch.object(module,'create_engine',return_value=engine),mock.patch.object(module.pd,'read_sql_query',side_effect=read):
+                module.dump_all_to_sqlib_source(target_trade_date='2026-03-31')
+                self.assertIn('SZ000152\t2026-03-31\t2026-03-31\n',(out/'csi300.txt').read_text())
+                self.assertNotIn('SZ000150\t2026-03-31\t2026-03-31\n',(out/'csi300.txt').read_text())
+                module.dump_all_to_sqlib_source(target_trade_date='2026-03-30')
+                self.assertEqual((out/'csi300.txt').read_text(),before_official)
 
 if __name__=='__main__':unittest.main()
