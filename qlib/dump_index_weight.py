@@ -83,47 +83,40 @@ def dump_all_to_sqlib_source(
         continue
 
       print("Dumping to file: ", filename)
-      # Keep historical monthly snapshots. An official membership snapshot
-      # replaces the complete weighted cohort for the same date.
-      membership_sql = f"""
-          SELECT trade_date, stock_code
-          FROM ts_index_weight
-          WHERE index_code = '{index_code}' {target_clause}
-      """
+      # Merge just the per-date signatures. Looking up each changed date in
+      # its own table lets Dolt use the index instead of rebuilding a union.
+      tables = ['ts_index_weight']
       if has_official_members:
-        membership_sql = f"""
-            SELECT w.trade_date, w.stock_code
-            FROM ts_index_weight w
-            WHERE w.index_code = '{index_code}' {target_clause}
-              AND NOT EXISTS (
-                  SELECT 1 FROM ts_index_constituent c
-                  WHERE c.index_code = w.index_code AND c.trade_date = w.trade_date
-              )
-            UNION ALL
-            SELECT trade_date, stock_code
-            FROM ts_index_constituent
+        tables.append('ts_index_constituent')
+      snapshots = []
+      for table in tables:
+        change_date_sql = f"""
+            SELECT trade_date AS change_date,
+                   MD5(GROUP_CONCAT(stock_code ORDER BY stock_code SEPARATOR ',')) AS signature
+            FROM {table}
             WHERE index_code = '{index_code}' {target_clause}
+            GROUP BY trade_date
         """
-      change_date_sql = f"""
-          SELECT trade_date AS change_date,
-                 MD5(GROUP_CONCAT(stock_code ORDER BY stock_code SEPARATOR ',')) AS signature
-          FROM ({membership_sql}) members
-          GROUP BY trade_date
-        ORDER BY change_date
-      """
-      signatures = pd.read_sql_query(change_date_sql, db_connection)
+        frame = pd.read_sql_query(change_date_sql, db_connection)
+        if not frame.empty:
+          snapshots.append(frame.assign(source_table=table))
+      if not snapshots:
+        raise ValueError(f"No index membership rows for {index_name}")
+      signatures = (pd.concat(snapshots, ignore_index=True)
+                    .drop_duplicates(subset='change_date', keep='last')
+                    .sort_values('change_date'))
       # A -> B -> A is two transitions; grouping globally by signature loses
       # the return to A and extends the wrong membership through the target.
       change_dates = signatures.loc[
-          signatures['signature'].ne(signatures['signature'].shift()), 'change_date'
-      ].reset_index(drop=True)
+          signatures['signature'].ne(signatures['signature'].shift())
+      ][['change_date', 'source_table']].reset_index(drop=True)
       rows = []
-      for index, change_date in enumerate(change_dates):
-        start_date = pd.Timestamp(change_date).strftime("%Y-%m-%d")
+      for index, snapshot in enumerate(change_dates.itertuples(index=False)):
+        start_date = pd.Timestamp(snapshot.change_date).strftime("%Y-%m-%d")
         if index == len(change_dates) - 1:
           end_date = final_end_date
         else:
-          end_date = (pd.Timestamp(change_dates.iloc[index + 1]) - datetime.timedelta(days=1)).strftime(
+          end_date = (pd.Timestamp(change_dates.iloc[index + 1]['change_date']) - datetime.timedelta(days=1)).strftime(
               "%Y-%m-%d"
           )
         if start_date > end_date:
@@ -131,8 +124,8 @@ def dump_all_to_sqlib_source(
 
         sql = f"""
           SELECT CONCAT(SUBSTR(stock_code, 8, 2), SUBSTR(stock_code, 1, 6)) AS symbol
-          FROM ({membership_sql}) members
-          WHERE trade_date = '{start_date}'
+          FROM {snapshot.source_table}
+          WHERE index_code = '{index_code}' AND trade_date = '{start_date}'
           ORDER BY stock_code
         """
         stock_df = pd.read_sql_query(sql, db_connection)
