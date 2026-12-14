@@ -53,7 +53,7 @@ class IndexTransitionsTest(unittest.TestCase):
             cursor.fetchone.return_value=None
             def read(sql,connection):
                 result=json.loads(run('sql','-r','json','-q',';'.join(session+[sql])))
-                return pd.DataFrame(result['rows'])
+                return pd.DataFrame(result.get('rows', []))
             with mock.patch.dict(module.INDEX_MAP,{'csi300':'399300.SZ'},clear=True),mock.patch.dict(os.environ,{'QLIB_INDEX_DIR':str(out)}),mock.patch.object(module,'create_engine',return_value=engine),mock.patch.object(module.pd,'read_sql_query',side_effect=read):
                 module.dump_all_to_sqlib_source(target_trade_date='2026-03-31')
             text=(out/'csi300.txt').read_text()
