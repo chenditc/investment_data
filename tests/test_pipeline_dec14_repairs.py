@@ -2,9 +2,12 @@ import datetime
 import os
 from pathlib import Path
 import shutil
+import sys
 import tempfile
 import unittest
 from unittest.mock import Mock, patch
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from ops import collect_index_constituents as constituents
 from ops import repair_ex_rights_000972 as ex_rights
