@@ -107,11 +107,13 @@ stop_dolt_sql_server() {
 trap stop_dolt_sql_server EXIT
 sleep 5
 (cd /investment_data && python3 -m ops.reconcile_unpublished)
+(cd /investment_data && python3 -m ops.repair_ex_rights_000972)
 python3 /investment_data/tushare/update_a_stock_eod_price_to_latest.py --end_date="$collection_end_date"
 
 # The running server owns the repository write lock, so this command is
 # intentionally routed through the server recorded in .dolt/sql-server.info.
 dolt sql --file /investment_data/tushare/regular_update.sql
+(cd /investment_data && python3 -m ops.collect_index_constituents "$collection_end_date")
 
 # A later publisher must see the exact raw/canonical/metadata tables validated here.
 (cd /investment_data && python3 -m ops.source_certificate attest)

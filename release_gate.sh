@@ -147,6 +147,7 @@ query_source_verification() {
     # Short, unique aliases avoid ambiguous labels returned by the web SQL API.
     # This is a read-only hint; immutable local verification remains mandatory.
     sql="SELECT (SELECT trade_date FROM ts_collection_verification WHERE id=1) d, (SELECT table_hashes FROM ts_collection_verification WHERE id=1) j, (SELECT git_revision FROM ts_collection_verification WHERE id=1) r, DOLT_HASHOF_TABLE('ts_a_stock_eod_price') t0, DOLT_HASHOF_TABLE('final_a_stock_eod_price') t1, DOLT_HASHOF_TABLE('ts_link_table') t2, DOLT_HASHOF_TABLE('ts_index_weight') t3, DOLT_HASHOF_TABLE('ts_provider_factor_scale') t4, DOLT_HASHOF_TABLE('ts_provider_factor_scale_manifest') t5, DOLT_HASHOF_TABLE('ts_provider_reconciliation') t6"
+    sql+=", CASE WHEN EXISTS (SELECT 1 FROM information_schema.tables WHERE table_schema=DATABASE() AND table_name='ts_index_constituent') THEN DOLT_HASHOF_TABLE('ts_index_constituent') ELSE 'absent' END AS t7"
     payload="$(jq -cn --arg sql "$sql" '{query: "query SourceVerification($sql: String!) { sqlSelect(ownerName: \"chenditc\", repoName: \"investment_data\", refName: \"master\", queryString: $sql, rowLimit: 1) { queryExecutionStatus columns { name } rows { columnValues { displayValue } } } }", variables: {sql: $sql}}')" || return 1
     response="$(curl -fsSL --connect-timeout 10 --max-time 30 \
         --retry 1 --retry-delay 2 --retry-max-time 65 \
@@ -155,16 +156,18 @@ query_source_verification() {
     values="$(jq -ce '
         select((.errors // []) == []) | .data.sqlSelect
         | select(.queryExecutionStatus == "Success")
-        | select([.columns[].name] == ["d","j","r","t0","t1","t2","t3","t4","t5","t6"])
+        | select([.columns[].name] == ["d","j","r","t0","t1","t2","t3","t4","t5","t6","t7"])
         | .rows | select(length == 1) | .[0].columnValues
-        | select(length == 10 and all(.[]; (.displayValue | type) == "string"))
+        | select(length == 11 and all(.[]; (.displayValue | type) == "string"))
         | map(.displayValue)
-        | select(.[3:] | all(.[]; test("^[0-9a-v]{32}$")))
+        | select((.[3:10] | all(.[]; test("^[0-9a-v]{32}$")))
+              and (.[10] == "absent" or (.[10] | test("^[0-9a-v]{32}$"))))
     ' <<<"$response")" || return 1
     jq -r --arg target "$target" '
-        {ts_a_stock_eod_price:.[3], final_a_stock_eod_price:.[4],
+        ({ts_a_stock_eod_price:.[3], final_a_stock_eod_price:.[4],
          ts_link_table:.[5], ts_index_weight:.[6], ts_provider_factor_scale:.[7],
-         ts_provider_factor_scale_manifest:.[8], ts_provider_reconciliation:.[9]} as $actual
+         ts_provider_factor_scale_manifest:.[8], ts_provider_reconciliation:.[9]}
+          + (if .[10] == "absent" then {} else {ts_index_constituent:.[10]} end)) as $actual
         | if .[0] == $target and (.[2] | test("^[0-9a-f]{40}$"))
              and ((.[1] | try fromjson catch null) == $actual)
           then "verified" else "unverified" end

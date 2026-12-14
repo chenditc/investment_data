@@ -14,6 +14,7 @@ from zoneinfo import ZoneInfo
 from ops.install_provider_scale_20261123 import Database
 from ops.source_certificate import INDICES, verify
 from ops.reviewed_factor_anchor import reviewed_anchor
+from ops.repair_ex_rights_000972 import reviewed_diff
 
 REPO = 'chenditc/investment_data'
 AUDIT = 'ts_provider_reconciliation'
@@ -139,15 +140,17 @@ def check_history(db,published):
     current_tables={next(iter(r.values())) for r in db.query('SHOW TABLES')}
     if AUDIT in current_tables and int(db.query(f"SELECT COUNT(*) n FROM dolt_diff('{base}','WORKING','{AUDIT}') WHERE diff_type<>'added'")[0]['n']):
         raise ValueError('Published reconciliation audit history changed')
+    reviewed_final = reviewed_diff('final_a_stock_eod_price', published)
     if int(db.query(f"SELECT COUNT(*) n FROM dolt_diff('{base}','WORKING','final_a_stock_eod_price') "
-                f"WHERE diff_type<>'added' OR to_tradedate<='{cutoff}'")[0]['n']):
+                f"WHERE (diff_type<>'added' OR to_tradedate<='{cutoff}') AND NOT {reviewed_final}")[0]['n']):
         raise ValueError('Published canonical price history changed')
     indices=','.join("'"+s+"'" for s in sorted(INDICES))
     nulls=' OR '.join('from_'+f+' IS NULL' for f in ('open','high','low','close','volume','amount'))
     seed="(from_tradedate='2004-12-31' AND from_close=1000 AND (from_open=0 OR from_high=0 OR from_low=0 OR from_volume=0 OR from_amount=0))"
     allowed=f"(diff_type='removed' AND from_symbol IN ({indices}) AND ({nulls} OR {seed}))"
+    reviewed_raw = reviewed_diff('ts_a_stock_eod_price', published)
     if int(db.query(f"SELECT COUNT(*) n FROM dolt_diff('{base}','WORKING','ts_a_stock_eod_price') "
-                f"WHERE (diff_type<>'added' OR to_tradedate<='{cutoff}') AND NOT {allowed}")[0]['n']):
+                f"WHERE (diff_type<>'added' OR to_tradedate<='{cutoff}') AND NOT {allowed} AND NOT {reviewed_raw}")[0]['n']):
         raise ValueError('Published raw price history changed')
 
 

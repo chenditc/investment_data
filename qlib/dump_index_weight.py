@@ -69,6 +69,8 @@ def dump_all_to_sqlib_source(
       # The default 1024-byte limit truncates large index memberships before
       # hashing, hiding changes outside the first few dozen constituents.
       cursor.execute('SET SESSION group_concat_max_len = 1048576')
+      cursor.execute("SHOW TABLES LIKE 'ts_index_constituent'")
+      has_official_members = cursor.fetchone() is not None
     finally:
       cursor.close()
     script_path = os.path.dirname(os.path.realpath(__file__))
@@ -81,12 +83,31 @@ def dump_all_to_sqlib_source(
         continue
 
       print("Dumping to file: ", filename)
+      # Keep historical monthly snapshots. An official membership snapshot
+      # replaces the complete weighted cohort for the same date.
+      membership_sql = f"""
+          SELECT trade_date, stock_code
+          FROM ts_index_weight
+          WHERE index_code = '{index_code}' {target_clause}
+      """
+      if has_official_members:
+        membership_sql = f"""
+            SELECT w.trade_date, w.stock_code
+            FROM ts_index_weight w
+            WHERE w.index_code = '{index_code}' {target_clause}
+              AND NOT EXISTS (
+                  SELECT 1 FROM ts_index_constituent c
+                  WHERE c.index_code = w.index_code AND c.trade_date = w.trade_date
+              )
+            UNION ALL
+            SELECT trade_date, stock_code
+            FROM ts_index_constituent
+            WHERE index_code = '{index_code}' {target_clause}
+        """
       change_date_sql = f"""
           SELECT trade_date AS change_date,
                  MD5(GROUP_CONCAT(stock_code ORDER BY stock_code SEPARATOR ',')) AS signature
-          FROM ts_index_weight
-          WHERE index_code = '{index_code}'
-            {target_clause}
+          FROM ({membership_sql}) members
           GROUP BY trade_date
         ORDER BY change_date
       """
@@ -110,8 +131,8 @@ def dump_all_to_sqlib_source(
 
         sql = f"""
           SELECT CONCAT(SUBSTR(stock_code, 8, 2), SUBSTR(stock_code, 1, 6)) AS symbol
-          FROM ts_index_weight
-          WHERE index_code = '{index_code}' AND trade_date = '{start_date}'
+          FROM ({membership_sql}) members
+          WHERE trade_date = '{start_date}'
           ORDER BY stock_code
         """
         stock_df = pd.read_sql_query(sql, db_connection)

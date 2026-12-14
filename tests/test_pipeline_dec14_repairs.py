@@ -1,0 +1,71 @@
+import datetime
+import os
+from pathlib import Path
+import shutil
+import tempfile
+import unittest
+from unittest.mock import Mock, patch
+
+from ops import collect_index_constituents as constituents
+from ops import repair_ex_rights_000972 as ex_rights
+from ops.install_provider_scale_20261123 import Database
+
+
+@unittest.skipUnless(os.environ.get("DOLT_BIN") or shutil.which("dolt"), "Dolt unavailable")
+class Dec14RepairsTest(unittest.TestCase):
+    def setUp(self):
+        directory = tempfile.TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        self.db = Database(Path(directory.name))
+        self.db.run("init", "--name", "Test", "--email", "test@localhost")
+
+    def test_official_membership_import_is_dated_complete_and_idempotent(self):
+        constituents.collect(self.db, datetime.date(2026, 12, 11))
+        self.assertEqual(self.db.query("SHOW TABLES"), [])
+        for _ in range(2):
+            constituents.collect(self.db, constituents.FIRST_DATE)
+        rows = self.db.query(
+            "SELECT index_code, COUNT(*) n, MIN(trade_date) day FROM ts_index_constituent "
+            "GROUP BY index_code"
+        )
+        self.assertEqual({row["index_code"]: row["n"] for row in rows}, {
+            "399300.SZ": 300, "000905.SH": 500, "000906.SH": 800,
+            "000852.SH": 1000, "000985.SH": 5210,
+        })
+        self.assertTrue(all(str(row["day"])[:10] == "2026-12-14" for row in rows))
+
+    def test_reviewed_correction_checks_provider_and_changes_only_two_adjclose_cells(self):
+        schema = "(symbol VARCHAR(16), tradedate DATE, open DOUBLE, high DOUBLE, low DOUBLE, "
+        schema += "close DOUBLE, volume DOUBLE, amount DOUBLE, adjclose DOUBLE, PRIMARY KEY(symbol,tradedate))"
+        self.db.run("sql", "-q", f"CREATE TABLE {ex_rights.RAW_TABLE} {schema}; "
+                    f"CREATE TABLE {ex_rights.CANONICAL_TABLE} {schema}; "
+                    "CREATE TABLE ts_link_table (w_symbol VARCHAR(16), link_symbol VARCHAR(16), adj_ratio DOUBLE); "
+                    "CREATE TABLE ts_provider_factor_scale (symbol VARCHAR(16), scale DOUBLE); "
+                    "INSERT INTO ts_link_table VALUES ('SZ000972', '000972.SZ', 1); "
+                    f"INSERT INTO ts_provider_factor_scale VALUES ('000972.SZ', {ex_rights.REGISTERED_SCALE}); "
+                    "INSERT INTO ts_a_stock_eod_price VALUES "
+                    "('000972.SZ','2026-12-14',3.53,3.67,3.5,3.53,121471,43459.871,11.52898), "
+                    "('000972.SZ','2026-12-10',3.52,3.58,3.50,3.58,1,1,11.69228); "
+                    "INSERT INTO final_a_stock_eod_price VALUES "
+                    "('SZ000972','2026-12-14',3.53,3.67,3.5,3.53,121471,43459.871,11.53)")
+        self.db.run("add", "-A")
+        self.db.run("commit", "-m", "Original publication")
+        base = self.db.query("SELECT DOLT_HASHOF('HEAD') h")[0]["h"]
+        daily = {"open": 3.53, "high": 3.67, "low": 3.5, "close": 3.53,
+                 "vol": 121471, "amount": 43459.871}
+        authorize = Mock()
+        with patch.object(ex_rights, "BASE", base):
+            with self.assertRaisesRegex(ValueError, "reviewed Dec 14 factor"):
+                ex_rights.repair(self.db, lambda: (3.42, daily), authorize)
+            self.assertFalse(self.db.query("SELECT * FROM dolt_status"))
+            ex_rights.repair(self.db, lambda: (3.4285, daily), authorize)
+            for table, old, new in [
+                (ex_rights.RAW_TABLE, 11.52898, ex_rights.RAW_AFTER),
+                (ex_rights.CANONICAL_TABLE, 11.53, 12.10),
+            ]:
+                diff = f"DOLT_DIFF('{base}','WORKING','{table}')"
+                self.assertEqual(self.db.query(f"SELECT from_adjclose, to_adjclose FROM {diff}"),
+                                 [{"from_adjclose": old, "to_adjclose": new}])
+                allowed = ex_rights.reviewed_diff(table, {"commit": base, "date": ex_rights.DATE})
+                self.assertEqual(len(self.db.query(f"SELECT * FROM {diff} WHERE {allowed}")), 1)
+            ex_rights.repair(self.db, Mock(side_effect=AssertionError("must be idempotent")), authorize)
