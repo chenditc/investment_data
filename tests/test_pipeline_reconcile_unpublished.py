@@ -127,6 +127,31 @@ class RealDoltReconciliationTest(unittest.TestCase):
         self.assertEqual(self.reconcile()['result'],'unchanged');self.assertEqual(self.current(),22)
         self.assertEqual(self.db.query('SELECT COUNT(*) n FROM dolt_status')[0]['n'],0)
 
+    def test_reconcile_uses_both_corrected_cells_when_original_release_is_still_latest(self):
+        repair = module.ex_rights
+        with mock.patch.multiple(
+            repair, BASE=self.published['commit'], DATE='2026-11-24',
+            STOCK='000001.SZ', CANONICAL='SZ000001', RAW_BEFORE=20, RAW_AFTER=22,
+            FINAL_BEFORE=20, FINAL_AFTER=22, PROVIDER_FACTOR=1.1,
+        ):
+            self.db.run('sql', '-q', "UPDATE ts_a_stock_eod_price SET adjclose=22 "
+                        "WHERE symbol='000001.SZ' AND tradedate='2026-11-24'")
+            with self.assertRaisesRegex(ValueError, 'Incomplete reviewed'):
+                self.reconcile()
+            self.db.run('sql', '-q', "UPDATE final_a_stock_eod_price SET adjclose=22 "
+                        "WHERE symbol='SZ000001' AND tradedate='2026-11-24'")
+            with self.assertRaisesRegex(ValueError, 'no longer matches provider'):
+                self.reconcile()
+            self.inputs['adj_factor', '20261124'][0]['adj_factor'] = 1.1
+            result = self.reconcile()
+            self.assertEqual(result['result'], 'reconciled')
+            self.assertEqual(result['reviewed_anchor_restatements'][0]['published_source_commit'],
+                             self.published['commit'])
+            self.assertEqual(self.current(), 22)
+            self.assertEqual(self.db.query("SELECT adjclose FROM final_a_stock_eod_price "
+                                           "WHERE symbol='SZ000001' AND tradedate='2026-11-24'"),
+                             [{'adjclose': 22}])
+
     def test_reviewed_anchor_receipt_is_bound_to_unchanged_published_prices(self):
         from ops import reviewed_factor_anchor as review
         record={'id':'fixture-reviewed-anchor','symbol':'000001.SZ','trade_date':'20261124',
