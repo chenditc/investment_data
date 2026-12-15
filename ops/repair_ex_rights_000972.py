@@ -43,6 +43,19 @@ def reviewed_diff(table, published):
             f"AND from_adjclose={before} AND to_adjclose={after} AND {unchanged})")
 
 
+def applied_published_correction(db, published):
+    """Recognize both reviewed cells after the caller has checked all historical diffs."""
+    if published["commit"] != BASE or published["date"] != DATE:
+        return False
+    raw = db.query(f"SELECT adjclose FROM {RAW_TABLE} WHERE symbol='{STOCK}' AND tradedate='{DATE}'")
+    final = db.query(f"SELECT adjclose FROM {CANONICAL_TABLE} WHERE symbol='{CANONICAL}' AND tradedate='{DATE}'")
+    corrected_raw = len(raw) == 1 and float(raw[0]["adjclose"]) == RAW_AFTER
+    corrected_final = len(final) == 1 and float(final[0]["adjclose"]) == FINAL_AFTER
+    if corrected_raw != corrected_final:
+        raise ValueError("Incomplete reviewed Dec 14 ex-rights correction")
+    return corrected_raw
+
+
 def repair(db, load_provider, authorize):
     def row(table, symbol, as_of=""):
         rows = db.query(f"""SELECT {','.join(UNADJUSTED_FIELDS)}, adjclose
