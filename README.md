@@ -101,6 +101,43 @@ You can use the following parameter to mount an existing dolt chenditc/investmen
   -v /<dolt directory>:/dolt 
 ```
 
+### Export stock volume in shares
+
+Use this export when your Qlib backtest uses market impact or a volume cap.
+Choose the stock codes and an inclusive date range. Start the local Dolt SQL
+server on port 3306 with the `investment_data` database. Set `QLIB_REPO` to the
+Qlib checkout pinned by `dump_qlib_bin.sh`.
+
+```bash
+export_root=$(mktemp -d)
+QLIB_SOURCE_DIR="$export_root/source-shares" python3 qlib/dump_all_to_qlib_source.py \
+  --share_symbols=SH600519,SZ000001 --start_date=2025-12-01 --end_date=2025-12-02
+
+export PYTHONPATH="$QLIB_REPO:$QLIB_REPO/scripts"
+python3 qlib/normalize.py \
+  --source_dir "$export_root/source-shares" --normalize_dir "$export_root/normalized" \
+  --target_trade_date 2025-12-02
+QLIB_DUMP_BIN_PATH="$QLIB_REPO/scripts/dump_bin.py" python3 qlib/dump_bin_sequential.py \
+  --data-path "$export_root/normalized" --qlib-dir "$export_root/bin-shares" \
+  --date-field-name tradedate --exclude-fields tradedate,symbol
+```
+
+The exporter checks each price row against Tushare's daily equity data and
+stock listings. For Beijing Stock Exchange shares in the
+[920 code range](https://www.bse.cn/important_news/200021629.html), it checks
+for an exact match to the same Tushare stock code. The exporter creates the
+output directory only if every row passes. Set `QLIB_SOURCE_DIR` to a new
+path for each export.
+
+The CSV contains share volume, turnover in thousands of CNY, and VWAP in CNY
+per share. After normalization, multiply Qlib's `$volume` by `$factor` to get
+the original share count.
+
+The output covers the selected stocks and dates. Use the regular archive if
+you need index series or market membership files. Remove any lot-to-share
+multiplier from volume expressions before using this export.
+See [Qlib issue #2362](https://github.com/microsoft/qlib/issues/2362).
+
 ## Run Daily Update
 You will need tushare token to use tushare api. Get tushare token from https://tushare.pro/
 
