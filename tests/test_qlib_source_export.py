@@ -181,6 +181,42 @@ class QlibSourceExportTest(unittest.TestCase):
                     )
             self.assertEqual(existing.read_text(encoding="utf-8"), "existing\n")
 
+    def test_beijing_share_export_requires_same_920_stock_code(self):
+        with tempfile.TemporaryDirectory() as name:
+            root = Path(name)
+            engine = self.make_price_database(root / "price.db")
+            with engine.begin() as conn:
+                conn.exec_driver_sql(
+                    "INSERT INTO ts_link_table VALUES "
+                    "('BJ920489','920489.BJ'),('BJ920490','920489.BJ'),('BJ899050','899050.BJ')"
+                )
+                conn.exec_driver_sql(
+                    "INSERT INTO final_a_stock_eod_price VALUES "
+                    "('BJ920489','2026-07-23',10,12,9,11,11,250,275),"
+                    "('BJ920490','2026-07-23',10,12,9,11,11,250,275),"
+                    "('BJ899050','2026-07-23',10,12,9,11,11,250,275)"
+                )
+                conn.exec_driver_sql(
+                    "INSERT INTO ts_a_stock_eod_price VALUES "
+                    "('920489.BJ','2026-07-23',10,12,9,11,11,250,275),"
+                    "('899050.BJ','2026-07-23',10,12,9,11,11,250,275)"
+                )
+            with mock.patch.object(MODULE, "create_engine", return_value=engine):
+                with mock.patch.dict("os.environ", {"QLIB_SOURCE_DIR": str(root / "shares")}):
+                    MODULE.dump_all_to_sqlib_source(
+                        share_symbols="BJ920489", start_date="2026-07-23", end_date="2026-07-23"
+                    )
+                for symbol in ("BJ920490", "BJ899050"):
+                    with self.subTest(symbol=symbol):
+                        rejected = root / symbol
+                        with mock.patch.dict("os.environ", {"QLIB_SOURCE_DIR": str(rejected)}):
+                            with self.assertRaisesRegex(ValueError, symbol):
+                                MODULE.dump_all_to_sqlib_source(
+                                    share_symbols=symbol, start_date="2026-07-23", end_date="2026-07-23"
+                                )
+                        self.assertFalse(rejected.exists())
+            self.assertEqual(pd.read_csv(root / "shares" / "BJ920489.csv")["volume"].tolist(), [25000])
+
     def test_default_export_keeps_existing_volume_unit_and_index_rows(self):
         with tempfile.TemporaryDirectory() as name:
             root = Path(name)

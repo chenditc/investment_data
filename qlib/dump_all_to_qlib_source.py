@@ -18,6 +18,8 @@ order by symbol, tradedate
 
 TUSHARE_EQUITY_SHARES_PER_LOT = 100
 
+# Beijing Stock Exchange assigns 920xxx to listed stocks. An exact Tushare
+# code match also covers their quotes when Dolt still lists the old codes.
 SHARE_EXPORT_QUERY = """
 select f.*, f.amount * 1000 / nullif(f.volume * :shares_per_lot, 0) as vwap,
        case when p.symbol is null then 0 else 1 end as verified_equity_lots
@@ -25,7 +27,12 @@ from final_a_stock_eod_price f
 left join ts_link_table l on l.w_symbol = f.symbol
 left join ts_a_stock_list s on s.ts_code = l.link_symbol
     and f.tradedate >= s.list_date and (s.delist_date is null or f.tradedate <= s.delist_date)
-left join ts_a_stock_eod_price p on p.symbol = s.ts_code and p.tradedate = f.tradedate
+left join ts_a_stock_eod_price p on p.symbol = l.link_symbol and p.tradedate = f.tradedate
+    and (
+      s.ts_code is not null
+      or (f.symbol like 'BJ920___' and p.symbol like '920___.BJ'
+          and substr(f.symbol, 3, 6) = substr(p.symbol, 1, 6))
+    )
     and p.open = f.open and p.high = f.high and p.low = f.low and p.close = f.close
     and p.volume = f.volume and p.volume >= 0
     and (f.amount is null or p.amount = f.amount)

@@ -123,8 +123,11 @@ QLIB_DUMP_BIN_PATH="$QLIB_REPO/scripts/dump_bin.py" python3 qlib/dump_bin_sequen
 ```
 
 The exporter checks each price row against Tushare's daily equity data and
-stock listings. The exporter creates the output directory only if every row
-passes. Set `QLIB_SOURCE_DIR` to a new path for each export.
+stock listings. For Beijing Stock Exchange shares in the
+[920 code range](https://www.bse.cn/important_news/200021629.html), it checks
+for an exact match to the same Tushare stock code. The exporter creates the
+output directory only if every row passes. Set `QLIB_SOURCE_DIR` to a new
+path for each export.
 
 The CSV contains share volume, turnover in thousands of CNY, and VWAP in CNY
 per share. After normalization, multiply Qlib's `$volume` by `$factor` to get
