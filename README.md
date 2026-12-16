@@ -101,12 +101,12 @@ You can use the following parameter to mount an existing dolt chenditc/investmen
   -v /<dolt directory>:/dolt 
 ```
 
-### Export verified stock volume in shares
+### Export stock volume in shares
 
-For backtests that use market impact or a volume-based cap, you can export a
-bounded set of Tushare-backed stocks in shares. Start the local Dolt SQL server
-on port 3306 with the `investment_data` database. Set `QLIB_REPO` to the local
-Qlib checkout pinned by `dump_qlib_bin.sh`, then run:
+Use this export when your Qlib backtest uses market impact or a volume cap.
+Choose the stock codes and an inclusive date range. Start the local Dolt SQL
+server on port 3306 with the `investment_data` database. Set `QLIB_REPO` to the
+Qlib checkout pinned by `dump_qlib_bin.sh`.
 
 ```bash
 export_root=$(mktemp -d)
@@ -122,16 +122,18 @@ QLIB_DUMP_BIN_PATH="$QLIB_REPO/scripts/dump_bin.py" python3 qlib/dump_bin_sequen
   --date-field-name tradedate --exclude-fields tradedate,symbol
 ```
 
-The dates are inclusive. The export checks each selected price row against the Tushare
-equity table and stock listings. It stops if a selected row cannot be verified.
-The CSV stores volume in shares, amount in thousand CNY, and VWAP in CNY per
-share. After Qlib normalization, `$volume * $factor` recovers the share count.
+The exporter checks each price row against Tushare's daily equity data and
+stock listings. The exporter creates the output directory only if every row
+passes. Set `QLIB_SOURCE_DIR` to a new path for each export.
 
-Use the resulting directory for the selected stocks and dates. The export
-excludes index series and market membership files. Use a fresh output directory
-for each build. Remove any lot multiplier from volume expressions when switching
-to this output. The scheduled archive still follows its existing volume
-convention. See [Qlib issue #2362](https://github.com/microsoft/qlib/issues/2362).
+The CSV contains share volume, turnover in thousands of CNY, and VWAP in CNY
+per share. After normalization, multiply Qlib's `$volume` by `$factor` to get
+the original share count.
+
+The output covers the selected stocks and dates. Use the regular archive if
+you need index series or market membership files. Remove any lot-to-share
+multiplier from volume expressions before using this export.
+See [Qlib issue #2362](https://github.com/microsoft/qlib/issues/2362).
 
 ## Run Daily Update
 You will need tushare token to use tushare api. Get tushare token from https://tushare.pro/
