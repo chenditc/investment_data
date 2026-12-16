@@ -101,6 +101,38 @@ You can use the following parameter to mount an existing dolt chenditc/investmen
   -v /<dolt directory>:/dolt 
 ```
 
+### Export verified stock volume in shares
+
+For backtests that use market impact or a volume-based cap, you can export a
+bounded set of Tushare-backed stocks in shares. Start the local Dolt SQL server
+on port 3306 with the `investment_data` database. Set `QLIB_REPO` to the local
+Qlib checkout pinned by `dump_qlib_bin.sh`, then run:
+
+```bash
+export_root=$(mktemp -d)
+QLIB_SOURCE_DIR="$export_root/source-shares" python3 qlib/dump_all_to_qlib_source.py \
+  --share_symbols=SH600519,SZ000001 --start_date=2025-12-01 --end_date=2025-12-02
+
+export PYTHONPATH="$QLIB_REPO:$QLIB_REPO/scripts"
+python3 qlib/normalize.py \
+  --source_dir "$export_root/source-shares" --normalize_dir "$export_root/normalized" \
+  --target_trade_date 2025-12-02
+QLIB_DUMP_BIN_PATH="$QLIB_REPO/scripts/dump_bin.py" python3 qlib/dump_bin_sequential.py \
+  --data-path "$export_root/normalized" --qlib-dir "$export_root/bin-shares" \
+  --date-field-name tradedate --exclude-fields tradedate,symbol
+```
+
+The dates are inclusive. The export checks each selected price row against the Tushare
+equity table and stock listings. It stops if a selected row cannot be verified.
+The CSV stores volume in shares, amount in thousand CNY, and VWAP in CNY per
+share. After Qlib normalization, `$volume * $factor` recovers the share count.
+
+Use the resulting directory for the selected stocks and dates. The export
+excludes index series and market membership files. Use a fresh output directory
+for each build. Remove any lot multiplier from volume expressions when switching
+to this output. The scheduled archive still follows its existing volume
+convention. See [Qlib issue #2362](https://github.com/microsoft/qlib/issues/2362).
+
 ## Run Daily Update
 You will need tushare token to use tushare api. Get tushare token from https://tushare.pro/
 
