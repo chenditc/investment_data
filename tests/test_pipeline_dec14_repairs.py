@@ -9,12 +9,39 @@ import tempfile
 import time
 import unittest
 from unittest.mock import Mock, patch
+from urllib.error import HTTPError
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from ops import collect_index_constituents as constituents
 from ops import repair_ex_rights_000972 as ex_rights
 from ops.install_provider_scale_20261123 import Database
+
+
+class CsiDownloadTest(unittest.TestCase):
+    def test_retries_a_timeout_while_reading_the_workbook(self):
+        with patch.object(constituents, "urlopen") as request, patch.object(constituents.time, "sleep") as sleep:
+            response = request.return_value.__enter__.return_value
+            response.read.side_effect = [socket.timeout("read timed out"), b"workbook"]
+            self.assertEqual(constituents.download_workbook("000300"), b"workbook")
+            self.assertEqual(request.call_count, 2)
+            response.read.assert_called_with(constituents.MAX_WORKBOOK_BYTES + 1)
+            sleep.assert_called_once_with(2)
+
+    def test_exhausted_timeout_preserves_the_last_recorded_membership(self):
+        with patch.object(constituents, "urlopen", side_effect=socket.timeout("read timed out")) as request:
+            with patch.object(constituents.time, "sleep"), patch.object(constituents, "store_snapshot") as store:
+                db = Mock()
+                constituents.collect(db, datetime.date(2026, 12, 17))
+        self.assertEqual(request.call_count, 3)
+        store.assert_called_once_with(db, constituents.FIRST_DATE, constituents.load_bootstrap())
+
+    def test_missing_workbook_is_not_retried(self):
+        error = HTTPError(constituents.BASE_URL, 404, "not found", None, None)
+        with patch.object(constituents, "urlopen", side_effect=error) as request:
+            with self.assertRaises(HTTPError):
+                constituents.download_workbook("000300")
+        self.assertEqual(request.call_count, 1)
 
 
 @unittest.skipUnless(os.environ.get("DOLT_BIN") or shutil.which("dolt"), "Dolt unavailable")

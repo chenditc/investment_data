@@ -5,10 +5,13 @@ import datetime
 import hashlib
 import json
 import re
+import socket
 import sys
 import tempfile
+import time
+from http.client import IncompleteRead
 from pathlib import Path
-from urllib.error import URLError
+from urllib.error import HTTPError, URLError
 from urllib.request import urlopen
 
 import xlrd
@@ -32,6 +35,8 @@ EXCHANGES = {
     "Beijing Stock Exchange": "BJ",
 }
 BASE_URL = "https://oss-ch.csindex.com.cn/static/html/csindex/public/uploads/file/autofile/cons"
+MAX_WORKBOOK_BYTES = 5 * 1024 * 1024
+DOWNLOAD_ERRORS = (URLError, socket.timeout, TimeoutError, ConnectionError, IncompleteRead)
 SOURCE_COLUMNS = (
     "日期Date", "指数代码 Index Code", "指数名称 Index Name",
     "指数英文名称Index Name(Eng)", "成份券代码Constituent Code",
@@ -101,13 +106,27 @@ def load_bootstrap():
     return snapshots
 
 
+def download_workbook(code):
+    url = f"{BASE_URL}/{code}cons.xls"
+    for delay in (2, 4, None):
+        try:
+            with urlopen(url, timeout=20) as response:
+                return response.read(MAX_WORKBOOK_BYTES + 1)
+        except DOWNLOAD_ERRORS as error:
+            if isinstance(error, HTTPError) and error.code not in (408, 429) and not 500 <= error.code < 600:
+                raise
+            if delay is None:
+                raise
+            print(f"::warning::Retrying CSI workbook {code} in {delay}s: {error}", file=sys.stderr)
+            time.sleep(delay)
+
+
 def download_current():
     dates = set()
     snapshots = {}
     for index, (code, _) in INDEX_CODES.items():
-        with urlopen(f"{BASE_URL}/{code}cons.xls", timeout=20) as response:
-            payload = response.read(5 * 1024 * 1024 + 1)
-        if len(payload) > 5 * 1024 * 1024:
+        payload = download_workbook(code)
+        if len(payload) > MAX_WORKBOOK_BYTES:
             raise ValueError(f"CSI workbook exceeds the size limit for {index}")
         date, symbols = parse_workbook(payload, code)
         dates.add(date)
@@ -155,7 +174,7 @@ def collect(db, end_date):
         return
     try:
         date, snapshots = download_current()
-    except (URLError, TimeoutError, ValueError, xlrd.XLRDError) as error:
+    except DOWNLOAD_ERRORS + (ValueError, xlrd.XLRDError) as error:
         # A transient workbook problem shouldn't replace an existing snapshot.
         print(f"::warning::CSI constituent refresh unavailable: {error}", file=sys.stderr)
         return
