@@ -71,7 +71,18 @@ case "$index_weight_status" in
 esac
 
 echo "Updating index price"
-python3 /investment_data/tushare/dump_index_eod_price.py --end_date="$collection_end_date"
+index_price_args=(--end_date="$collection_end_date")
+certificate_table="$(dolt sql -r csv -q "SHOW TABLES LIKE 'ts_collection_verification'" | tail -n 1)"
+if [[ "$certificate_table" == "ts_collection_verification" ]]; then
+  index_price_start="$(dolt sql -r csv -q "
+    SELECT DATE_FORMAT(trade_date, '%Y%m%d')
+    FROM ts_collection_verification
+    WHERE id = 1
+  " | tail -n 1)"
+  [[ "$index_price_start" =~ ^[0-9]{8}$ ]]
+  index_price_args+=(--start_date="$index_price_start")
+fi
+python3 /investment_data/tushare/dump_index_eod_price.py "${index_price_args[@]}"
 dolt sql -q "
 DELETE FROM ts_a_stock_eod_price
 WHERE symbol IN ('399300.SZ', '000905.SH', '000300.SH', '000906.SH', '000852.SH', '000985.SH')

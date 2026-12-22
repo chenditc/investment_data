@@ -20,6 +20,8 @@ def get_trade_cal(start_date, end_date):
 
 index_list = ['399300.SZ', '000905.SH', '000300.SH', '000906.SH', '000852.SH', '000985.SH']
 required_price_fields = ["open", "high", "low", "close", "vol", "amount"]
+ONE_PER_MINUTE_LIMIT = "您访问接口(index_daily)频率超限(1次/分钟)"
+ONE_MINUTE_INTERVAL = 61
 
 def drop_incomplete_price_rows(df, index_name):
     missing_columns = [column for column in required_price_fields if column not in df.columns]
@@ -66,7 +68,8 @@ def dump_index_data(start_date="19900101", end_date="20500101", skip_exists=True
 
     if not os.path.exists(f"{file_path}/index/"):
         os.makedirs(f"{file_path}/index/")
-    
+
+    request_delay = 0
     for index_name in index_list:
         print(f"Processing {index_name}")
         filename = f'{file_path}/index/{index_name}.csv'
@@ -75,7 +78,17 @@ def dump_index_data(start_date="19900101", end_date="20500101", skip_exists=True
             slice_start = trade_date_df['cal_date'].iloc[offset]
             end_index = min(offset + 3999, len(trade_date_df) - 1)
             slice_end = trade_date_df['cal_date'].iloc[end_index]
-            df = pro.index_daily(ts_code=index_name, start_date=slice_start, end_date=slice_end)
+            if request_delay:
+                time.sleep(request_delay)
+            try:
+                df = pro.index_daily(ts_code=index_name, start_date=slice_start, end_date=slice_end)
+            except Exception as error:
+                if ONE_PER_MINUTE_LIMIT not in str(error):
+                    raise
+                request_delay = ONE_MINUTE_INTERVAL
+                print(f"::warning::Tushare index_daily allows one request per minute. Waiting {request_delay}s.")
+                time.sleep(request_delay)
+                df = pro.index_daily(ts_code=index_name, start_date=slice_start, end_date=slice_end)
             if df.empty:
                 continue
             if (not df['ts_code'].eq(index_name).all()

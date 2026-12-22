@@ -76,6 +76,20 @@ class IndexClosingCutoffTest(unittest.TestCase):
             self.assertFalse(list(root.glob('index/*.csv')))
         self.run_dump('20261206', ['20261204'], quote('20261207'), check)
 
+    def test_one_per_minute_limit_waits_and_paces_remaining_requests(self):
+        def check(pro, root):
+            limit = Exception("抱歉，您访问接口(index_daily)频率超限(1次/分钟)，具体频次详情：https://tushare.pro/document/1?doc_id=108。")
+            pro.index_daily.side_effect = [limit, quote(), pd.DataFrame()]
+            with mock.patch.object(MODULE, 'index_list', ['000300.SH', '000905.SH']), \
+                    mock.patch.object(MODULE.time, 'sleep') as sleep:
+                MODULE.dump_index_data(start_date='20261204')
+            request = mock.call(ts_code='000300.SH', start_date='20261204', end_date='20261204')
+            self.assertEqual(pro.index_daily.call_args_list, [request, request,
+                mock.call(ts_code='000905.SH', start_date='20261204', end_date='20261204')])
+            self.assertEqual(sleep.call_args_list, [mock.call(61), mock.call(61)])
+            self.assertTrue((root / 'index/000300.SH.csv').is_file())
+        self.run_dump('20261204', ['20261204'], quote(), check)
+
     def test_future_or_duplicate_calendar_stops_before_price_request(self):
         for dates in (['20261204', '20261207'], ['20261204', '20261204']):
             def check(pro, root):
