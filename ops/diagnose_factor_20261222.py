@@ -49,7 +49,7 @@ def tushare(api, day, fields, extra=None):
         if response.get("code") == 0:
             break
         message = str(response.get("msg", "")).replace(token, "[redacted]")[:180]
-        if retry and "每分钟" in message:
+        if retry and ("次/分钟" in message or "每分钟" in message):
             print(f"Tushare {api} {day} reached a per-minute limit; waiting 61 seconds", flush=True)
             time.sleep(61)
             continue
@@ -114,7 +114,7 @@ def report():
                                              "extra": sorted(price_by_symbol.keys() - raw.keys()),
                                              "different": differing}
         else:
-            time.sleep(2)
+            time.sleep(61)
     return result
 
 
