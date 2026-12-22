@@ -32,6 +32,12 @@ dolt fetch origin master
 dolt reset --hard origin/master
 dolt checkout .
 
+if [[ -n "${INVESTMENT_DATA_CALENDAR_DB:-}" ]]; then
+  INVESTMENT_DATA_CALENDAR_FILE="$(mktemp /tmp/investment-calendar.XXXXXXXX.json)"
+  export INVESTMENT_DATA_CALENDAR_FILE
+  python3 -m ops.trading_calendar >"$INVESTMENT_DATA_CALENDAR_FILE"
+fi
+
 echo "Updating index weight"
 # Keep this code list in sync with tushare/dump_index_weight.py.
 # We intentionally ignore stale legacy rows such as 000300.SH so they
