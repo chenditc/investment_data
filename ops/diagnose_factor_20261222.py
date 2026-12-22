@@ -42,11 +42,18 @@ def dolt(sql):
 
 def tushare(api, day, fields, extra=None):
     params = dict(extra) if extra is not None else {"trade_date": day}
-    response = request("https://api.tushare.pro", {
-        "api_name": api, "token": os.environ["TUSHARE"], "params": params, "fields": fields,
-    })
-    if response.get("code") != 0:
-        raise RuntimeError(f"Tushare {api} returned error code {response.get('code')}")
+    token = os.environ["TUSHARE"]
+    payload = {"api_name": api, "token": token, "params": params, "fields": fields}
+    for retry in (True, False):
+        response = request("https://api.tushare.pro", payload)
+        if response.get("code") == 0:
+            break
+        message = str(response.get("msg", "")).replace(token, "[redacted]")[:180]
+        if retry and "每分钟" in message:
+            print(f"Tushare {api} {day} reached a per-minute limit; waiting 61 seconds", flush=True)
+            time.sleep(61)
+            continue
+        raise RuntimeError(f"Tushare {api} {day} error {response.get('code')}: {message}")
     data = response["data"]
     rows = [dict(zip(data["fields"], row)) for row in data["items"]]
     checksum = hashlib.sha256(json.dumps(data, sort_keys=True).encode()).hexdigest()
@@ -90,6 +97,8 @@ def report():
         result[date] = {"source_stock_rows": len(raw), "adjustment_input": proof,
                         "review_symbol_factor": factors["688798.SH"],
                         "adjustment_mismatches": mismatches}
+        print(f"{date} compared {len(raw)} stocks. Exact reviewed factor {factors['688798.SH']}.",
+              flush=True)
         if revision == CANDIDATE:
             prices, quote_proof = tushare("daily", day, "ts_code,trade_date,open,high,low,close,vol,amount")
             price_by_symbol = {row["ts_code"]: row for row in prices}
