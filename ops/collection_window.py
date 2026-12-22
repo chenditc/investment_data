@@ -11,11 +11,14 @@ MAX_WAIT_SECONDS = 3600
 
 
 def trading_day(date):
+    day = date.strftime('%Y%m%d')
+    if os.environ.get('INVESTMENT_DATA_CALENDAR_DB'):
+        from ops.trading_calendar import stored_open_dates
+        return day in stored_open_dates(day, day)
     # Only the late pre-close path needs this extra provider request.
     import tushare as ts
     ts.set_token(os.environ['TUSHARE'])
     provider = ts.pro_api()
-    day = date.strftime('%Y%m%d')
     frame = provider.trade_cal(exchange='SSE', start_date=day, end_date=day,
                                fields='cal_date,is_open')
     if (len(frame) != 1 or not {'cal_date', 'is_open'} <= set(frame.columns)

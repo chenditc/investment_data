@@ -155,6 +155,8 @@ closing data in the same delivered run. This covers a late pre-close trigger
 even if subsequent scheduled events are missing. The provider calendar must
 confirm the trading day; an ambiguous response or a stalled clock fails before
 source mutation. Other hours and closed days retain the existing cutoff behavior.
+Certified incremental runs validate each requested date against the SSE trading
+calendar already stored in Dolt, which also supplies the publication calendar.
 Standalone index requests also cap their end date at this boundary, preventing
 index-only current-day snapshots before stock collection is due. Failed requests, missing
 expected trading days, and incomplete price/adjustment-factor pairs stop the

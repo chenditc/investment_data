@@ -14,6 +14,7 @@ from zoneinfo import ZoneInfo
 from ops.install_provider_scale_20261123 import Database
 from ops.source_certificate import INDICES, verify
 from ops.reviewed_factor_anchor import reviewed_anchor
+from ops.trading_calendar import stored_open_dates
 from ops import repair_ex_rights_000972 as ex_rights
 
 REPO = 'chenditc/investment_data'
@@ -99,13 +100,20 @@ class Provider:
                 'end_date':end.replace('-',''),'fields':'cal_date'}
         key=('trade_cal',tuple(sorted(params.items())))
         if key not in self.cache:
-            frame=self.api.trade_cal(**params)
-            if frame.empty or frame['cal_date'].duplicated().any():
-                raise ValueError('Missing or duplicate provider trading calendar')
-            dates=sorted(datetime.datetime.strptime(str(v),'%Y%m%d').date().isoformat() for v in frame['cal_date'])
+            values=stored_open_dates(params['start_date'],params['end_date'])
+            if values is None:
+                frame=self.api.trade_cal(**params)
+                if frame.empty or frame['cal_date'].duplicated().any():
+                    raise ValueError('Missing or duplicate provider trading calendar')
+                values=frame['cal_date'].tolist()
+                payload=frame.to_json(orient='records',double_precision=15).encode()
+                source={'api':'trade_cal'}
+            else:
+                payload=json.dumps(values).encode()
+                source={'table':'ts_trade_day_calendar'}
+            dates=sorted(datetime.datetime.strptime(str(v),'%Y%m%d').date().isoformat() for v in values)
             if any(not start<=date<=end for date in dates):raise ValueError('Wrong-range provider trading calendar')
-            payload=frame.to_json(orient='records',double_precision=15).encode()
-            self.inputs.append({'api':'trade_cal','params':params,'rows':len(frame),'sha256':hashlib.sha256(payload).hexdigest()})
+            self.inputs.append({**source,'params':params,'rows':len(values),'sha256':hashlib.sha256(payload).hexdigest()})
             self.cache[key]=dates
         return self.cache[key]
 

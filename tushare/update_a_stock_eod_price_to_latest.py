@@ -127,6 +127,9 @@ def verify_adjustment_anchor(connection, trade_date, factor_scales=None):
         )
 
 def get_trade_cal(start_date, end_date):
+    if os.environ.get('INVESTMENT_DATA_CALENDAR_DB'):
+        from ops.trading_calendar import stored_open_dates
+        return pandas.DataFrame({'cal_date': stored_open_dates(start_date, end_date)})
     df = pro.trade_cal(exchange='SSE', is_open='1',
                             start_date=start_date,
                             end_date=end_date,

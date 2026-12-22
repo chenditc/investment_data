@@ -19,6 +19,12 @@ fi
   && cd "${DOLT_DIR}" \
   && dolt clone --depth 32 --branch master chenditc/investment_data investment_data
 cd "${DOLT_DIR}/investment_data"
+# Certified incremental runs use the same stored SSE calendar as publication.
+calendar_certificate_table="$(dolt sql -r csv -q "SHOW TABLES LIKE 'ts_collection_verification'" | tail -n 1)"
+if [[ "$calendar_certificate_table" == "ts_collection_verification" ]]; then
+  export INVESTMENT_DATA_CALENDAR_DB="$PWD"
+  export PYTHONPATH="/investment_data${PYTHONPATH:+:$PYTHONPATH}"
+fi
 # Use one completed-day window even when this run crosses 17:00 or midnight.
 collection_end_date=$(python3 /investment_data/ops/collection_window.py)
 readonly collection_end_date
