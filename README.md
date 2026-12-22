@@ -166,6 +166,9 @@ If Tushare denies access to `index_weight`, the daily update uses the monthly
 weights already in Dolt and requires a complete, dated official CSI constituent
 snapshot for the latest price date before certifying it. Monthly weight
 backfills require Tushare access to `index_weight`.
+If `index_daily` is limited to one request per hour, a certified incremental
+run may use bars already in Dolt after checking each new trading day's index
+prices, turnover, and volume against the official CSI data.
 
 ## Daily update and output
 

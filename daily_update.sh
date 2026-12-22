@@ -86,9 +86,13 @@ if [[ "$certificate_table" == "ts_collection_verification" ]]; then
     WHERE id = 1
   " | tail -n 1)"
   [[ "$index_price_start" =~ ^[0-9]{8}$ ]]
-  index_price_args+=(--start_date="$index_price_start")
+  index_price_args+=(--start_date="$index_price_start" --allow_hourly_limit=true)
 fi
-python3 /investment_data/tushare/dump_index_eod_price.py "${index_price_args[@]}"
+index_price_status=0
+python3 /investment_data/tushare/dump_index_eod_price.py "${index_price_args[@]}" || index_price_status=$?
+if [[ "$index_price_status" != 0 && "$index_price_status" != 76 ]]; then
+  exit "$index_price_status"
+fi
 dolt sql -q "
 DELETE FROM ts_a_stock_eod_price
 WHERE symbol IN ('399300.SZ', '000905.SH', '000300.SH', '000906.SH', '000852.SH', '000985.SH')
@@ -106,10 +110,14 @@ WHERE symbol IN ('399300.SZ', '000905.SH', '000300.SH', '000906.SH', '000852.SH'
     )
   )
 "
-for file in $(ls /investment_data/tushare/index/); 
-do   
-  dolt table import -u ts_a_stock_eod_price /investment_data/tushare/index/$file; 
-done
+if [[ "$index_price_status" == 76 ]]; then
+  (cd /investment_data && python3 -m ops.verify_stored_index_prices "$index_price_start" "$collection_end_date")
+else
+  for file in /investment_data/tushare/index/*.csv; do
+    [[ -f "$file" ]] || continue
+    dolt table import -u ts_a_stock_eod_price "$file"
+  done
+fi
 
 echo "Updating stock price"
 dolt sql-server &

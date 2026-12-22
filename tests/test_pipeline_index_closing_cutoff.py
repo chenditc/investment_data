@@ -90,6 +90,17 @@ class IndexClosingCutoffTest(unittest.TestCase):
             self.assertTrue((root / 'index/000300.SH.csv').is_file())
         self.run_dump('20261204', ['20261204'], quote(), check)
 
+    def test_hourly_limit_requires_opt_in_to_verify_stored_bars(self):
+        def check(pro, root):
+            pro.index_daily.side_effect = Exception(MODULE.ONE_PER_HOUR_LIMIT)
+            with self.assertRaisesRegex(Exception, "1次/小时"):
+                MODULE.dump_index_data(start_date='20261204')
+            with self.assertRaises(SystemExit) as caught:
+                MODULE.dump_index_data(start_date='20261204', allow_hourly_limit=True)
+            self.assertEqual(caught.exception.code, MODULE.HOURLY_LIMIT_UNAVAILABLE)
+            self.assertFalse(list(root.glob('index/*.csv')))
+        self.run_dump('20261204', ['20261204'], quote(), check)
+
     def test_future_or_duplicate_calendar_stops_before_price_request(self):
         for dates in (['20261204', '20261207'], ['20261204', '20261204']):
             def check(pro, root):
