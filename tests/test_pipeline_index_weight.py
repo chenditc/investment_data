@@ -110,6 +110,21 @@ class IndexWeightCollectionTest(unittest.TestCase):
         MODULE.dump_index_data(start_date="20261101", end_date="20261231")
         self.assertTrue(all(call.kwargs["end_date"] <= "20261108" for call in self.pro.index_weight.call_args_list))
 
+    def test_index_weight_permission_denied_requires_opt_in(self):
+        denied = Exception("抱歉，您没有接口(index_weight)访问权限，权限的具体详情访问：https://tushare.pro/document/1?doc_id=108。")
+        self.pro.index_weight.side_effect = denied
+        with self.assertRaisesRegex(Exception, "index_weight"):
+            MODULE.dump_index_data(start_date="20261101")
+        with self.assertRaises(SystemExit) as caught:
+            MODULE.dump_index_data(start_date="20261101", allow_permission_denied=True)
+        self.assertEqual(caught.exception.code, MODULE.INDEX_WEIGHT_UNAVAILABLE)
+        self.assertFalse(list((self.root / "index_weight").glob("*.csv")))
+
+    def test_unrelated_provider_errors_are_fatal_even_with_opt_in(self):
+        self.pro.index_weight.side_effect = Exception("抱歉，您没有接口(daily)访问权限")
+        with self.assertRaisesRegex(Exception, "daily"):
+            MODULE.dump_index_data(start_date="20261101", allow_permission_denied=True)
+
     def test_csiall_uses_current_provider_code_and_keeps_database_identity(self):
         with mock.patch.object(MODULE, 'index_list', ['000985.SH']):
             self.pro.index_weight.side_effect = None

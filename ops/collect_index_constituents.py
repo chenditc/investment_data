@@ -184,7 +184,36 @@ def collect(db, end_date):
         print(f"::warning::CSI constituent date {date} is outside the collection cutoff {end_date}", file=sys.stderr)
 
 
+def require_price_date(db, end_date):
+    """Require complete official membership for the prices being certified."""
+    price_date, = db.query(
+        "SELECT DATE_FORMAT(MAX(tradedate), '%Y-%m-%d') AS trade_date FROM final_a_stock_eod_price"
+    )
+    day = datetime.date.fromisoformat(price_date["trade_date"])
+    if not FIRST_DATE <= day <= end_date:
+        raise ValueError(f"Cannot verify CSI membership for price date {day}")
+    snapshots = {}
+    for row in db.query(
+        f"SELECT index_code, stock_code, source_sha256 FROM {TABLE} WHERE trade_date = '{day}'"
+    ):
+        index, checksum = row["index_code"], row["source_sha256"]
+        symbols, recorded_checksum = snapshots.setdefault(index, ([], checksum))
+        if recorded_checksum != checksum:
+            raise ValueError(f"Mixed CSI workbook checksums for {index} on {day}")
+        symbols.append(row["stock_code"])
+    try:
+        validate_cohort(snapshots)
+    except ValueError as error:
+        raise ValueError(f"Cannot verify CSI membership for price date {day}: {error}") from error
+    print(f"Verified official CSI membership for price date {day}")
+
+
 if __name__ == "__main__":
-    if len(sys.argv) != 2:
-        raise SystemExit("usage: python3 -m ops.collect_index_constituents YYYYMMDD")
-    collect(Database("/dolt/investment_data"), parse_date(sys.argv[1]))
+    args = sys.argv[1:]
+    if not (len(args) == 1 or len(args) == 2 and args[1] == "--require-price-date"):
+        raise SystemExit("usage: python3 -m ops.collect_index_constituents YYYYMMDD [--require-price-date]")
+    database = Database("/dolt/investment_data")
+    cutoff = parse_date(args[0])
+    collect(database, cutoff)
+    if len(args) == 2:
+        require_price_date(database, cutoff)

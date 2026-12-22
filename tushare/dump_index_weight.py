@@ -3,6 +3,7 @@ import os
 import datetime
 import pandas
 import fire
+import sys
 import time
 from pathlib import Path
 from zoneinfo import ZoneInfo
@@ -20,6 +21,7 @@ index_list = [
     '000985.SH', # csiall
     ]
 PROVIDER_INDEX_CODES = {'000985.SH': '000985.CSI'}
+INDEX_WEIGHT_UNAVAILABLE = 75
 
 def _date(value):
     text = str(value)
@@ -38,7 +40,7 @@ def _windows(start, end):
         start = stop + datetime.timedelta(days=1)
 
 
-def dump_index_data(start_date=None, end_date=None, skip_exists=True):
+def dump_index_data(start_date=None, end_date=None, skip_exists=True, allow_permission_denied=False):
     # Keep the existing CLI argument for compatibility. Incremental downloads
     # replace each invocation's output rather than reusing an older CSV.
     output_dir = Path(file_path) / "index_weight"
@@ -57,9 +59,14 @@ def dump_index_data(start_date=None, end_date=None, skip_exists=True):
             start = _date(start_date)
         result_frames = []
         for first, last in _windows(start, end):
-            df = pro.index_weight(
-                index_code=provider_code, start_date=first, end_date=last,
-            )
+            try:
+                df = pro.index_weight(index_code=provider_code, start_date=first, end_date=last)
+            except Exception as error:
+                if not allow_permission_denied or "您没有接口(index_weight)访问权限" not in str(error):
+                    raise
+                print("::warning::Tushare index_weight access denied. Keeping the stored monthly weights.",
+                      file=sys.stderr)
+                raise SystemExit(INDEX_WEIGHT_UNAVAILABLE) from None
             time.sleep(0.5)
             if df.empty:
                 print(f"Empty index data: {index_name} {first}..{last}")
