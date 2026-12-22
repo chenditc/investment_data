@@ -54,11 +54,21 @@ FROM (
   WHERE index_code = '000985.SH'
 ) current_index_weight_dates
 " -r csv | tail -1)
-python3 /investment_data/tushare/dump_index_weight.py --start_date=$startdate
-for file in $(ls /investment_data/tushare/index_weight/); 
-do  
-  dolt table import -u ts_index_weight /investment_data/tushare/index_weight/$file; 
-done
+index_weight_status=0
+python3 /investment_data/tushare/dump_index_weight.py \
+  --start_date="$startdate" --allow_permission_denied=true \
+  || index_weight_status=$?
+constituent_args=("$collection_end_date")
+case "$index_weight_status" in
+  0)
+    for file in /investment_data/tushare/index_weight/*.csv; do
+      [[ -f "$file" ]] || continue
+      dolt table import -u ts_index_weight "$file"
+    done
+    ;;
+  75) constituent_args+=(--require-price-date) ;;
+  *) exit "$index_weight_status" ;;
+esac
 
 echo "Updating index price"
 python3 /investment_data/tushare/dump_index_eod_price.py --end_date="$collection_end_date"
@@ -113,7 +123,7 @@ python3 /investment_data/tushare/update_a_stock_eod_price_to_latest.py --end_dat
 # The running server owns the repository write lock, so this command is
 # intentionally routed through the server recorded in .dolt/sql-server.info.
 dolt sql --file /investment_data/tushare/regular_update.sql
-(cd /investment_data && python3 -m ops.collect_index_constituents "$collection_end_date")
+(cd /investment_data && python3 -m ops.collect_index_constituents "${constituent_args[@]}")
 
 # A later publisher must see the exact raw/canonical/metadata tables validated here.
 (cd /investment_data && python3 -m ops.source_certificate attest)

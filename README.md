@@ -160,6 +160,11 @@ index-only current-day snapshots before stock collection is due. Failed requests
 expected trading days, and incomplete price/adjustment-factor pairs stop the
 update before it can commit or advance past a missing day.
 
+If Tushare denies access to `index_weight`, the daily update uses the monthly
+weights already in Dolt and requires a complete, dated official CSI constituent
+snapshot for the latest price date before certifying it. Monthly weight
+backfills require Tushare access to `index_weight`.
+
 ## Daily update and output
 
 Provider factor-base conversions are stored in Dolt's `ts_provider_factor_scale`

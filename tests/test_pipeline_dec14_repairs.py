@@ -67,6 +67,22 @@ class Dec14RepairsTest(unittest.TestCase):
         })
         self.assertTrue(all(str(row["day"])[:10] == "2026-12-14" for row in rows))
 
+    def test_weight_fallback_checks_membership_on_latest_price_date(self):
+        prior = constituents.FIRST_DATE
+        today = datetime.date(2026, 12, 15)
+        self.db.run("sql", "-q", "CREATE TABLE final_a_stock_eod_price (tradedate DATE); "
+                    f"INSERT INTO final_a_stock_eod_price VALUES ('{today}')")
+        snapshot = constituents.load_bootstrap()
+        constituents.store_snapshot(self.db, prior, snapshot)
+        with self.assertRaisesRegex(ValueError, str(today)):
+            constituents.require_price_date(self.db, today)
+        constituents.store_snapshot(self.db, today, snapshot)
+        constituents.require_price_date(self.db, today)
+        self.db.run("sql", "-q", f"DELETE FROM ts_index_constituent WHERE trade_date='{today}' "
+                    "AND index_code='000905.SH' AND stock_code='000009.SZ'")
+        with self.assertRaisesRegex(ValueError, str(today)):
+            constituents.require_price_date(self.db, today)
+
     def test_reviewed_correction_checks_provider_and_changes_only_two_adjclose_cells(self):
         schema = "(symbol VARCHAR(16), tradedate DATE, open DOUBLE, high DOUBLE, low DOUBLE, "
         schema += "close DOUBLE, volume DOUBLE, amount DOUBLE, adjclose DOUBLE, PRIMARY KEY(symbol,tradedate))"
