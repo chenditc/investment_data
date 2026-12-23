@@ -7,14 +7,14 @@ on:
         required: true
         type: choice
         options:
-          - diagnose-factor-20261222
+          - diagnose-basis-20261224
 
 permissions:
   contents: read
 
 jobs:
   compare:
-    if: ${{ github.ref == 'refs/heads/audit/provider-cohort-20261222' && inputs.operation == 'diagnose-factor-20261222' }}
+    if: ${{ github.ref == 'refs/heads/audit/adjustment-basis-20261224' && inputs.operation == 'diagnose-basis-20261224' }}
     runs-on: ubuntu-latest
     timeout-minutes: 8
     steps:
@@ -22,9 +22,9 @@ jobs:
       - name: Validate the immutable Dolt snapshots against Tushare
         env:
           TUSHARE: ${{ secrets.TUSHARE }}
-        run: python3 ops/diagnose_factor_20261222.py
+        run: python3 ops/diagnose_basis_20261224.py
       - uses: actions/upload-artifact@v4
         with:
-          name: factor-comparison-20261222
+          name: factor-comparison-20261224
           path: factor-comparison.json
           retention-days: 2
