@@ -13,7 +13,7 @@ from zoneinfo import ZoneInfo
 
 from ops.install_provider_scale_20261123 import Database
 from ops.source_certificate import INDICES, verify
-from ops.reviewed_factor_anchor import reviewed_anchor
+from ops.reviewed_factor_anchor import effective_provider_scale, reviewed_anchor
 from ops.trading_calendar import stored_open_dates
 from ops import repair_ex_rights_000972 as ex_rights
 
@@ -244,7 +244,8 @@ def make_plan(db,published,provider,now=None):
     for symbol,bar in trusted.items():
         if symbol in INDICES:continue
         if symbol not in previous:raise ValueError('Published stock anchor missing from provider')
-        reviewed=anchor(bar,previous[symbol]['adj_factor'],scales.get(symbol,{}).get('scale',1),base)
+        scale = effective_provider_scale(symbol, cutoff, float(scales.get(symbol, {}).get('scale', 1)))
+        reviewed=anchor(bar,previous[symbol]['adj_factor'],scale,base)
         if reviewed:reviewed_restatements.append(reviewed)
         checked.add(symbol)
     links={}
@@ -282,7 +283,8 @@ def make_plan(db,published,provider,now=None):
                 if symbol not in factors:raise ValueError('Missing current provider factor')
                 factor=float(factors[symbol]['adj_factor'])
                 if not math.isfinite(factor) or factor<=0:raise ValueError('Invalid current provider factor')
-                scale=float(scales.get(symbol,{}).get('scale',1))
+                registered_scale = float(scales.get(symbol, {}).get('scale', 1))
+                scale = effective_provider_scale(symbol, date, registered_scale)
                 if symbol not in checked:
                     if symbol in scales:
                         reference=scales[symbol];refdate=str(reference['reference_date'])[:10]
@@ -292,7 +294,7 @@ def make_plan(db,published,provider,now=None):
                             raise ValueError('Registered historical reference changed')
                         ref_factor=provider.get('adj_factor',trade_date=refdate.replace('-','')).get(symbol)
                         if ref_factor is None:raise ValueError('Missing resumed-stock reference')
-                        anchor(ref,ref_factor['adj_factor'],scale)
+                        anchor(ref,ref_factor['adj_factor'],effective_provider_scale(symbol,refdate,registered_scale))
                     else:
                         history=db.query(f"SELECT symbol,tradedate,close,adjclose FROM ts_a_stock_eod_price AS OF '{base}' "
                                          f"WHERE symbol='{symbol}' ORDER BY tradedate DESC LIMIT 1")

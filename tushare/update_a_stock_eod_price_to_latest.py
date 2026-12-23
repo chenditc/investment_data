@@ -6,12 +6,19 @@ import fire
 import time
 import math
 import json
+import importlib.util
+from pathlib import Path
 from zoneinfo import ZoneInfo
 from sqlalchemy import create_engine
 import pymysql
 
 ts.set_token(os.environ["TUSHARE"])
 pro=ts.pro_api()
+
+factor_review_path = Path(__file__).resolve().parents[1] / 'ops/reviewed_factor_anchor.py'
+factor_review_spec = importlib.util.spec_from_file_location('reviewed_factor_anchor', factor_review_path)
+factor_review = importlib.util.module_from_spec(factor_review_spec)
+factor_review_spec.loader.exec_module(factor_review)
 
 def load_factor_scales(connection):
     """Use only explicitly installed, audited provider-basis conversions."""
@@ -44,7 +51,7 @@ def align_factor_basis(fresh, trade_date, factor_scales):
     if factor_scales:
         def scale_for(symbol):
             scale, effective = factor_scales.get(symbol, (1.0, '00000000'))
-            return scale if trade_date >= effective else 1.0
+            return factor_review.effective_provider_scale(symbol, trade_date, scale) if trade_date >= effective else 1.0
         fresh['adj_factor'] = fresh['adj_factor'] * fresh['ts_code'].map(scale_for)
     return fresh
 
@@ -97,19 +104,12 @@ def verify_adjustment_anchor(connection, trade_date, factor_scales=None):
     old_factor = merged['adjclose'] / merged['close']
     changed = (old_factor - merged['adj_factor']).abs() > merged['adj_factor'].abs() * 0.00001 + 0.000001
     if changed.any():
-        import importlib.util
-        from pathlib import Path
-        helper_path = Path(__file__).resolve().parents[1] / 'ops/reviewed_factor_anchor.py'
-        spec = importlib.util.spec_from_file_location('reviewed_factor_anchor', helper_path)
-        helper = importlib.util.module_from_spec(spec)
-        spec.loader.exec_module(helper)
-        reviewed_anchor = helper.reviewed_anchor
         for i in merged.index[changed]:
             row = merged.loc[i]
             scale, effective = (factor_scales or {}).get(row['symbol'], (1.0, '00000000'))
             scale = scale if trade_date >= effective else 1.0
-            reviewed = reviewed_anchor(row['symbol'], trade_date, row['close'],
-                                       row['adjclose'], row['adj_factor'], scale)
+            reviewed = factor_review.reviewed_anchor(row['symbol'], trade_date, row['close'],
+                                                    row['adjclose'], row['adj_factor'], scale)
             if reviewed:
                 changed.loc[i] = False
                 print(json.dumps({'reviewed_anchor_restatement': reviewed}, sort_keys=True))

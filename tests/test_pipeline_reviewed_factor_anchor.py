@@ -85,6 +85,32 @@ class ReviewedFactorAnchorTest(unittest.TestCase):
                 collector.verify_adjustment_anchor(mock.Mock(), '20261208',
                     {'600185.SH': (self.record['registered_scale'], '20261123')})
 
+    def test_awinic_restated_factor_continues_the_published_price_basis(self):
+        symbol = '688798.SH'
+        scale = 0.9997889850179363
+        last = {'symbol': symbol, 'tradedate': '2026-12-21',
+                'close': 61.62, 'adjclose': 87.56818590082297}
+        adjusted_scale = review.effective_provider_scale(symbol, last['tradedate'], scale)
+        reconciliation.anchor(last, 1.4217, adjusted_scale)
+        with self.assertRaisesRegex(ValueError, symbol):
+            reconciliation.anchor(last, 1.4216, adjusted_scale)
+        with self.assertRaisesRegex(ValueError, symbol):
+            review.effective_provider_scale(symbol, '20261222', 1)
+        self.assertEqual(review.effective_provider_scale(symbol, '20261220', scale), scale)
+        self.assertEqual(review.effective_provider_scale('688799.SH', '20261221', scale), scale)
+
+        stored = pd.DataFrame([last])
+        fresh = pd.DataFrame(
+            [{'ts_code': symbol, 'trade_date': '20261221', 'adj_factor': 1.4217}])
+        scales = {symbol: (scale, '20261123')}
+        with mock.patch.object(collector.pandas, 'read_sql', return_value=stored), \
+                mock.patch.object(collector.pro, 'adj_factor', return_value=fresh):
+            collector.verify_adjustment_anchor(mock.Mock(), '20261221', scales)
+        for date, close in [('20261222', 59.08), ('20261223', 57.33)]:
+            future = fresh.assign(trade_date=date)
+            factor = collector.align_factor_basis(future, date, scales).iloc[0]['adj_factor']
+            self.assertAlmostEqual(close * factor, close * last['adjclose'] / last['close'])
+
     def test_reconciliation_requires_the_published_source_commit(self):
         r = self.record
         bar = {'symbol': r['symbol'], 'tradedate': '2026-12-08',
