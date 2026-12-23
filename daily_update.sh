@@ -92,7 +92,7 @@ if [[ "$certificate_table" == "ts_collection_verification" ]]; then
     WHERE id = 1
   " | tail -n 1)"
   [[ "$index_price_start" =~ ^[0-9]{8}$ ]]
-  index_price_args+=(--start_date="$index_price_start" --allow_hourly_limit=true)
+  index_price_args+=(--start_date="$index_price_start" --allow_quota_fallback=true)
 fi
 index_price_status=0
 python3 /investment_data/tushare/dump_index_eod_price.py "${index_price_args[@]}" || index_price_status=$?

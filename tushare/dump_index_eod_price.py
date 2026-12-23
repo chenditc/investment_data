@@ -25,8 +25,9 @@ index_list = ['399300.SZ', '000905.SH', '000300.SH', '000906.SH', '000852.SH', '
 required_price_fields = ["open", "high", "low", "close", "vol", "amount"]
 ONE_PER_MINUTE_LIMIT = "您访问接口(index_daily)频率超限(1次/分钟)"
 ONE_PER_HOUR_LIMIT = "您访问接口(index_daily)频率超限(1次/小时)"
+FIVE_PER_DAY_LIMIT = "您访问接口(index_daily)频率超限(5次/天)"
 ONE_MINUTE_INTERVAL = 61
-HOURLY_LIMIT_UNAVAILABLE = 76
+QUOTA_UNAVAILABLE = 76
 
 def drop_incomplete_price_rows(df, index_name):
     missing_columns = [column for column in required_price_fields if column not in df.columns]
@@ -57,7 +58,8 @@ def closed_price_date(end_date, now=None):
     return min(parsed, due).strftime('%Y%m%d')
 
 
-def dump_index_data(start_date="19900101", end_date="20500101", skip_exists=True, allow_hourly_limit=False):
+def dump_index_data(start_date="19900101", end_date="20500101", skip_exists=True,
+                    allow_hourly_limit=False, allow_quota_fallback=False):
     start_date = str(start_date)
     if datetime.datetime.strptime(start_date, '%Y%m%d').strftime('%Y%m%d') != start_date:
         raise ValueError('Index start date must use YYYYMMDD')
@@ -90,10 +92,15 @@ def dump_index_data(start_date="19900101", end_date="20500101", skip_exists=True
                     df = pro.index_daily(ts_code=index_name, start_date=slice_start, end_date=slice_end)
                     break
                 except Exception as error:
-                    if allow_hourly_limit and ONE_PER_HOUR_LIMIT in str(error):
-                        print("::warning::Tushare index_daily allows one request per hour. Checking stored index bars.")
-                        raise SystemExit(HOURLY_LIMIT_UNAVAILABLE) from None
-                    if attempt or ONE_PER_MINUTE_LIMIT not in str(error):
+                    message = str(error)
+                    hourly_limited = ONE_PER_HOUR_LIMIT in message
+                    daily_limited = FIVE_PER_DAY_LIMIT in message
+                    if ((allow_hourly_limit and hourly_limited)
+                            or (allow_quota_fallback and (hourly_limited or daily_limited))):
+                        limit = "five requests per day" if daily_limited else "one request per hour"
+                        print(f"::warning::Tushare index_daily allows {limit}. Checking stored index bars.")
+                        raise SystemExit(QUOTA_UNAVAILABLE) from None
+                    if attempt or ONE_PER_MINUTE_LIMIT not in message:
                         raise
                     request_delay = ONE_MINUTE_INTERVAL
                     print(f"::warning::Tushare index_daily allows one request per minute. Waiting {request_delay}s.")

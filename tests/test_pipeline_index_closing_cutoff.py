@@ -97,7 +97,22 @@ class IndexClosingCutoffTest(unittest.TestCase):
                 MODULE.dump_index_data(start_date='20261204')
             with self.assertRaises(SystemExit) as caught:
                 MODULE.dump_index_data(start_date='20261204', allow_hourly_limit=True)
-            self.assertEqual(caught.exception.code, MODULE.HOURLY_LIMIT_UNAVAILABLE)
+            self.assertEqual(caught.exception.code, MODULE.QUOTA_UNAVAILABLE)
+            self.assertFalse(list(root.glob('index/*.csv')))
+        self.run_dump('20261204', ['20261204'], quote(), check)
+
+    def test_daily_quota_uses_stored_bar_verification_only_when_enabled(self):
+        def check(pro, root):
+            pro.index_daily.side_effect = Exception(MODULE.FIVE_PER_DAY_LIMIT)
+            with self.assertRaisesRegex(Exception, "5次/天"):
+                MODULE.dump_index_data(start_date='20261204', allow_hourly_limit=True)
+            pro.index_daily.reset_mock()
+            with mock.patch.object(MODULE.time, 'sleep') as sleep:
+                with self.assertRaises(SystemExit) as caught:
+                    MODULE.dump_index_data(start_date='20261204', allow_quota_fallback=True)
+            self.assertEqual(caught.exception.code, MODULE.QUOTA_UNAVAILABLE)
+            pro.index_daily.assert_called_once()
+            sleep.assert_not_called()
             self.assertFalse(list(root.glob('index/*.csv')))
         self.run_dump('20261204', ['20261204'], quote(), check)
 
