@@ -1,6 +1,14 @@
 set -euo pipefail
 set -x
 
+record_update_result() {
+    local result=$1
+
+    if [[ -n "${DAILY_UPDATE_RESULT_FILE:-}" ]]; then
+        printf '%s\n' "$result" >"$DAILY_UPDATE_RESULT_FILE"
+    fi
+}
+
 DOLT_DIR="/dolt"
 DOLT_LOCK_FILE="${DOLT_DIR}/.investment-data.lock"
 if ! command -v flock >/dev/null 2>&1; then
@@ -36,6 +44,15 @@ if [[ -n "${INVESTMENT_DATA_CALENDAR_DB:-}" ]]; then
   INVESTMENT_DATA_CALENDAR_FILE="$(mktemp /tmp/investment-calendar.XXXXXXXX.json)"
   export INVESTMENT_DATA_CALENDAR_FILE
   python3 -m ops.trading_calendar >"$INVESTMENT_DATA_CALENDAR_FILE"
+
+  if [[ "${GITHUB_EVENT_NAME:-}" == schedule ]] \
+      && python3 -m ops.source_certificate verify-through "$collection_end_date"; then
+    echo "The Dolt snapshot already covers all completed trading days."
+    record_update_result unchanged
+    exit 0
+  fi
+  INVESTMENT_DATA_STOCK_INPUTS="$(mktemp -d /tmp/investment-stock-inputs.XXXXXXXX)"
+  export INVESTMENT_DATA_STOCK_INPUTS
 fi
 
 echo "Updating index weight"
@@ -165,14 +182,6 @@ trap - EXIT
 dolt add -A
 
 status_output=$(dolt status)
-
-record_update_result() {
-    local result=$1
-
-    if [[ -n "${DAILY_UPDATE_RESULT_FILE:-}" ]]; then
-        printf '%s\n' "$result" >"$DAILY_UPDATE_RESULT_FILE"
-    fi
-}
 
 # Check if the status output contains the "nothing to commit, working tree clean" message
 if [[ $status_output == *"nothing to commit, working tree clean"* ]]; then

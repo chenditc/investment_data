@@ -22,7 +22,7 @@ concurrency:
 jobs:
   update-data:
     runs-on: ubuntu-latest
-    timeout-minutes: 120
+    timeout-minutes: 330
     permissions:
       actions: read
       contents: read
@@ -267,10 +267,18 @@ jobs:
     - name: Trigger missing release after data update
       env:
         GH_TOKEN: ${{ secrets.GH_TOKEN }}
+        SNAPSHOT_DATE: ${{ steps.snapshot.outputs.max_date }}
       shell: bash
       run: |
         set -euo pipefail
-        release_tag="$(TZ=Asia/Shanghai date +%F)"
+        export TZ=Asia/Shanghai
+        release_tag="$(date +%F)"
+        previous_tag="$(date -d "$release_tag -1 day" +%F)"
+        operation=publish
+        if [[ "$SNAPSHOT_DATE" == "$previous_tag" ]]; then
+          release_tag="$previous_tag"
+          operation=publish-previous-day
+        fi
         if gh api \
           "repos/${GITHUB_REPOSITORY}/releases/tags/${release_tag}" \
           >/dev/null 2>&1; then
@@ -282,7 +290,7 @@ jobs:
           if gh workflow run upload_release.yml \
             --repo "$GITHUB_REPOSITORY" \
             --ref main \
-            -f operation=publish; then
+            -f "operation=$operation"; then
             echo "Triggered release publication for ${release_tag}."
             exit 0
           fi

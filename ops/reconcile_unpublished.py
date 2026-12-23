@@ -13,6 +13,7 @@ from zoneinfo import ZoneInfo
 
 from ops.install_provider_scale_20261123 import Database
 from ops.source_certificate import INDICES, verify
+from ops.stock_provider_inputs import request as request_stock_input
 from ops.reviewed_factor_anchor import effective_provider_scale, reviewed_anchor
 from ops.trading_calendar import stored_open_dates
 from ops import repair_ex_rights_000972 as ex_rights
@@ -85,7 +86,7 @@ class Provider:
     def get(self,api,**params):
         key=(api,tuple(sorted(params.items())))
         if key not in self.cache:
-            frame=getattr(self.api,api)(**params)
+            frame=request_stock_input(self.api,api,**params)
             date=params['trade_date']
             if frame.empty or not frame['trade_date'].eq(date).all() or frame['ts_code'].duplicated().any():
                 raise ValueError('Missing, duplicate or wrong-date provider input: '+api+' '+date)

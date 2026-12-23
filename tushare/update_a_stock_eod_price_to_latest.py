@@ -20,6 +20,13 @@ factor_review_spec = importlib.util.spec_from_file_location('reviewed_factor_anc
 factor_review = importlib.util.module_from_spec(factor_review_spec)
 factor_review_spec.loader.exec_module(factor_review)
 
+
+def get_stock_input(endpoint, **params):
+    if os.environ.get('INVESTMENT_DATA_STOCK_INPUTS'):
+        from ops.stock_provider_inputs import request
+        return request(pro, endpoint, **params)
+    return getattr(pro, endpoint)(**params)
+
 def load_factor_scales(connection):
     """Use only explicitly installed, audited provider-basis conversions."""
     present = pandas.read_sql(
@@ -70,7 +77,7 @@ def verify_unmapped_anchors(connection, frame, factor_scales):
             continue  # A new listing has no earlier factor basis to preserve.
         row = stored.iloc[0]
         date = pandas.Timestamp(row['tradedate']).strftime('%Y%m%d')
-        fresh = pro.adj_factor(ts_code=symbol, trade_date=date)
+        fresh = get_stock_input('adj_factor', ts_code=symbol, trade_date=date)
         if (len(fresh) != 1 or fresh['ts_code'].iloc[0] != symbol
                 or fresh['trade_date'].iloc[0] != date):
             raise RuntimeError(f'Missing adjustment anchor for unregistered security {symbol}')
@@ -90,7 +97,7 @@ def verify_adjustment_anchor(connection, trade_date, factor_scales=None):
         f"SELECT symbol, close, adjclose FROM ts_a_stock_eod_price WHERE tradedate = '{canonical}' AND close > 0",
         connection,
     )
-    fresh = pro.adj_factor(trade_date=trade_date)
+    fresh = get_stock_input('adj_factor', trade_date=trade_date)
     if fresh.empty or not fresh['trade_date'].eq(trade_date).all():
         raise RuntimeError(f'Missing adjustment anchor for {trade_date}')
     fresh = align_factor_basis(fresh, trade_date, factor_scales)
@@ -139,7 +146,7 @@ def get_trade_cal(start_date, end_date):
 def get_daily(trade_date, factor_scales=None):
     for attempt in range(3):
         try:
-            price_df = pro.daily(trade_date=trade_date)
+            price_df = get_stock_input('daily', trade_date=trade_date)
             if price_df.empty:
                 return price_df
             if not price_df["trade_date"].eq(trade_date).all():
@@ -147,7 +154,7 @@ def get_daily(trade_date, factor_scales=None):
             price_fields = ["open", "high", "low", "close", "vol", "amount"]
             if price_df[price_fields].isna().any().any():
                 raise ValueError(f"Incomplete daily prices for {trade_date}")
-            adj_factor = pro.adj_factor(trade_date=trade_date)
+            adj_factor = get_stock_input('adj_factor', trade_date=trade_date)
             adj_factor = align_factor_basis(adj_factor, trade_date, factor_scales)
             df = pandas.merge(
                 price_df, adj_factor, on=["ts_code", "trade_date"],

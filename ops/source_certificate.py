@@ -55,6 +55,7 @@ def verify(db):
 def check_provider_anchor(db, date):
     # Import the collector only on the write side: the publisher has no API secret.
     import pymysql
+    from ops.stock_provider_inputs import request as request_stock_input
     source = Path(__file__).resolve().parents[1] / 'tushare/update_a_stock_eod_price_to_latest.py'
     spec = importlib.util.spec_from_file_location('certificate_collector', source)
     collector = importlib.util.module_from_spec(spec)
@@ -63,7 +64,7 @@ def check_provider_anchor(db, date):
     try:
         scales = collector.load_factor_scales(connection)
         collector.verify_adjustment_anchor(connection, date.replace('-', ''), scales)
-        fresh = collector.pro.daily(trade_date=date.replace('-', ''))
+        fresh = request_stock_input(collector.pro,'daily',trade_date=date.replace('-', ''))
         if fresh.empty or not fresh['trade_date'].eq(date.replace('-', '')).all() or fresh['ts_code'].duplicated().any():
             raise ValueError('Incomplete provider quotes during source verification')
         expected = {row.ts_code:row for row in fresh.itertuples(index=False)}
@@ -121,9 +122,22 @@ def attest(db, revision):
     return verify(db)
 
 
+def verified_through(db, cutoff):
+    from ops.trading_calendar import stored_open_dates
+
+    try:
+        result = verify(db)
+        first = result['trade_date'].replace('-', '')
+        return result['result'] == 'verified' and first <= cutoff and stored_open_dates(first, cutoff) == [first]
+    except ValueError:
+        return False
+
+
 def main():
+    if len(sys.argv) == 3 and sys.argv[1] == 'verify-through':
+        sys.exit(0 if verified_through(Database('/dolt/investment_data'), sys.argv[2]) else 1)
     if len(sys.argv) not in (2, 3) or sys.argv[1] not in ('attest', 'verify'):
-        raise SystemExit('usage: python3 -m ops.source_certificate attest|verify [DOLT_CHECKOUT]')
+        raise SystemExit('usage: python3 -m ops.source_certificate attest|verify [DOLT_CHECKOUT] or verify-through CUTOFF_DATE')
     db = Database(Path(sys.argv[2]) if len(sys.argv) == 3 else '/dolt/investment_data')
     if sys.argv[1] == 'attest':
         result = attest(db, Path('/opt/investment-data/REVISION').read_text().strip())

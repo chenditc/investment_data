@@ -1425,7 +1425,9 @@ exit 0
         self.assertIn("Trigger missing release after data update", update)
         self.assertIn("releases/tags/${release_tag}", update)
         self.assertIn("gh workflow run upload_release.yml", update)
-        self.assertIn("-f operation=publish", update)
+        self.assertIn("operation=publish", update)
+        self.assertIn("operation=publish-previous-day", update)
+        self.assertIn('-f "operation=$operation"', update)
 
     def test_dolt_identities_use_machine_readable_hash_queries(self):
         dump = (ROOT / "dump_qlib_bin.sh").read_text()
