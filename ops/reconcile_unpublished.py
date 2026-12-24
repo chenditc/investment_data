@@ -13,7 +13,7 @@ from zoneinfo import ZoneInfo
 
 from ops.install_provider_scale_20261123 import Database
 from ops.source_certificate import INDICES, verify
-from ops.stock_provider_inputs import request as request_stock_input
+from ops.stock_provider_inputs import request as request_stock_input, set_checkpoint_scope
 from ops.reviewed_factor_anchor import effective_provider_scale, reviewed_anchor
 from ops.trading_calendar import stored_open_dates
 from ops import repair_ex_rights_000972 as ex_rights
@@ -362,6 +362,7 @@ def reconcile(db,published=None,provider=None,now=None,authority=check_authority
             if verify(db)['result']=='verified':return {'result':'verified_snapshot','days':[]}
         except ValueError:pass
         published=latest_published()
+    set_checkpoint_scope(published)
     plan=make_plan(db,published,provider or Provider(),now)
     if not plan['changes']:return {'result':'unchanged','days':plan['days']}
     authority()

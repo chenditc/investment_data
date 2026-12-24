@@ -4,3 +4,4 @@ SQLAlchemy==2.0.29
 pymysql
 fire
 xlrd==2.0.2
+cryptography==46.0.7

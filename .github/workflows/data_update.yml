@@ -72,6 +72,14 @@ jobs:
         path: ${{ runner.temp }}/investment-data-dolt
         key: ${{ steps.dolt-cache-key.outputs.key }}
 
+    - name: Restore encrypted provider factor checkpoints
+      if: ${{ github.ref == 'refs/heads/main' && (inputs.operation || 'update') == 'update' }}
+      uses: actions/cache/restore@v6
+      with:
+        path: ${{ runner.temp }}/investment-factor-checkpoints
+        key: investment-factor-checkpoints-v1-${{ runner.os }}-${{ github.run_id }}-${{ github.run_attempt }}
+        restore-keys: investment-factor-checkpoints-v1-${{ runner.os }}-
+
     - name: Resolve and verify immutable update image
       id: image
       shell: bash
@@ -109,7 +117,8 @@ jobs:
         mkdir -p "$RUNNER_TEMP/investment-data-dolt"
         update_result_dir="$RUNNER_TEMP/daily-update-result"
         update_result_file="$update_result_dir/result"
-        mkdir -p "$update_result_dir"
+        factor_dir="$RUNNER_TEMP/investment-factor-checkpoints"
+        mkdir -p "$update_result_dir" "$factor_dir"
         chmod 777 "$update_result_dir"
         df -h "$RUNNER_TEMP"
         free -h
@@ -123,11 +132,14 @@ jobs:
           --memory=12g --memory-swap=12g \
           -v "$RUNNER_TEMP/investment-data-dolt:/dolt" \
           -v "$update_result_dir:/tmp/daily-update-result" \
+          -v "$factor_dir:/tmp/investment-factor-checkpoints" \
           -e DOLT_CONFIG_GLOBAL_JSON \
           -e DOLT_JWK \
           -e TUSHARE \
           -e SOURCE_RECONCILIATION_TOKEN \
           -e DAILY_UPDATE_RESULT_FILE=/tmp/daily-update-result/result \
+          -e INVESTMENT_DATA_FACTOR_CHECKPOINT=/tmp/investment-factor-checkpoints \
+          -e INVESTMENT_DATA_STOCK_QUOTA_MARKER=/tmp/daily-update-result/factor-quota \
           -e SOURCE_UPDATE_OPERATION \
           -e GITHUB_REF -e GITHUB_EVENT_NAME -e GITHUB_SHA \
           -e MALLOC_ARENA_MAX=2 \
@@ -171,6 +183,10 @@ jobs:
         kill "$monitor_pid" >/dev/null 2>&1 || true
         wait "$monitor_pid" >/dev/null 2>&1 || true
         if ((status != 0)); then
+          if [[ -f "$update_result_dir/factor-quota" ]] \
+              && compgen -G "$factor_dir/*.fernet" >/dev/null; then
+            printf 'factor_checkpoint=true\n' >>"$GITHUB_OUTPUT"
+          fi
           exit "$status"
         fi
 
@@ -182,6 +198,13 @@ jobs:
           printf 'updated=false\n' >>"$GITHUB_OUTPUT"
         fi
         printf 'Daily update result: %s\n' "$update_result"
+
+    - name: Save encrypted factor checkpoints after the daily quota is exhausted
+      if: ${{ failure() && github.ref == 'refs/heads/main' && steps.update.outputs.factor_checkpoint == 'true' }}
+      uses: actions/cache/save@v6
+      with:
+        path: ${{ runner.temp }}/investment-factor-checkpoints
+        key: investment-factor-checkpoints-v1-${{ runner.os }}-${{ github.run_id }}-${{ github.run_attempt }}
 
     - name: Verify the pushed Dolt snapshot
       id: snapshot
