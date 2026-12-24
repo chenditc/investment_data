@@ -1,6 +1,8 @@
 import os
+import json
 from pathlib import Path
 import tempfile
+import time
 import unittest
 from unittest import mock
 
@@ -51,6 +53,11 @@ class StockProviderInputsTest(unittest.TestCase):
                     stock_provider_inputs.request(other, 'adj_factor', trade_date='20261221')
 
                 stock_provider_inputs.set_checkpoint_scope(baseline)
+                after_expiration = time.time() + stock_provider_inputs.CHECKPOINT_LIFETIME_SECONDS + 10
+                with mock.patch.object(stock_provider_inputs.time, 'time', return_value=after_expiration):
+                    with self.assertRaisesRegex(RuntimeError, 'network lookup'):
+                        stock_provider_inputs.request(other, 'adj_factor', trade_date='20261221')
+
                 checkpoint.write_bytes(checkpoint.read_bytes()[:-4] + b'0000')
                 with self.assertRaisesRegex(RuntimeError, 'network lookup'):
                     stock_provider_inputs.request(other, 'adj_factor', trade_date='20261221')
@@ -83,6 +90,20 @@ class StockProviderInputsTest(unittest.TestCase):
             with self.assertRaisesRegex(RuntimeError, '5次/天'):
                 stock_provider_inputs.request(provider, 'adj_factor', trade_date='20261221')
             self.assertEqual(sleep.call_args_list, [mock.call(61), mock.call(3601)])
+
+    def test_known_hourly_quota_is_paced_before_the_next_distinct_request(self):
+        with tempfile.TemporaryDirectory() as directory, mock.patch.dict(
+                os.environ, {'INVESTMENT_DATA_STOCK_INPUTS': directory}), \
+                mock.patch.object(stock_provider_inputs.time, 'sleep') as sleep, \
+                mock.patch.object(stock_provider_inputs.time, 'monotonic', return_value=104):
+            timing = Path(directory) / 'adj_factor-timing.json'
+            timing.write_text(json.dumps([3601, 100]))
+            provider = mock.Mock()
+            provider.adj_factor.return_value = pandas.DataFrame(
+                [{'ts_code': '688798.SH', 'trade_date': '20261222', 'adj_factor': 1.4217}])
+            stock_provider_inputs.request(provider, 'adj_factor', trade_date='20261222')
+            sleep.assert_called_once_with(3597)
+            provider.adj_factor.assert_called_once_with(trade_date='20261222')
 
     def test_only_a_current_certificate_with_full_calendar_coverage_skips_collection(self):
         certificate = {'result': 'verified', 'trade_date': '2026-12-21'}

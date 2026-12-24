@@ -88,6 +88,16 @@ def request(provider, endpoint, **params):
             cache.write_text(json.dumps(values))
             return pandas.DataFrame(**values)
 
+    timing_file = local / f'{endpoint}-timing.json'
+    interval = 0
+    if timing_file.is_file():
+        interval, last_success = json.loads(timing_file.read_text())
+        remaining = interval - (time.monotonic() - last_success)
+        if remaining > 0:
+            print(f'Waiting for the observed Tushare {endpoint} quota before requesting {params["trade_date"]}.',
+                  flush=True)
+            time.sleep(remaining)
+
     # Tushare can report the minute and hour limits on successive calls.
     # Wait once for each observed limit. Surface day limits and other errors.
     pending_limits = {'1次/分钟': 61, '1次/小时': 3601}
@@ -105,8 +115,10 @@ def request(provider, endpoint, **params):
             if limit is None:
                 raise
             seconds = pending_limits.pop(limit)
+            interval = max(interval, seconds)
             print(f'::warning::Tushare {endpoint} quota {limit}; waiting {seconds} seconds.', flush=True)
             time.sleep(seconds)
+    timing_file.write_text(json.dumps([interval, time.monotonic()]))
     if not frame.empty:
         values = frame.to_dict(orient='split')
         # The provider's DataFrame index is not part of the response.
