@@ -216,7 +216,7 @@ latest published trade date. It verifies the formal release manifest digest,
 requires that source commit to be an available ancestor, and rejects changes to
 published price history, existing link ratios, factor metadata or financial
 schemas. Only complete, provider-matching unpublished days can be converted,
-with at most three days per run. Both provider-identity and already-aligned
+with at most five trading days per run. Both provider-identity and already-aligned
 values are recognized; unknown factor changes stop the update. The original
 restatement tolerance is unchanged. Plans and provider-input digests are stored
 in Dolt's `ts_provider_reconciliation`, which is included in source verification

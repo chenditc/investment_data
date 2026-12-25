@@ -20,7 +20,7 @@ from ops import repair_ex_rights_000972 as ex_rights
 
 REPO = 'chenditc/investment_data'
 AUDIT = 'ts_provider_reconciliation'
-MAX_DAYS = 3
+MAX_DAYS = 5
 MIN_STOCKS = 1000
 FIELDS = ('symbol','tradedate','open','high','low','close','adjclose','volume','amount')
 
@@ -255,8 +255,8 @@ def make_plan(db,published,provider,now=None):
     changes=[];days=[];before={}
     for date in dates:
         raw=bars(db,'ts_a_stock_eod_price',date);final=bars(db,'final_a_stock_eod_price',date)
-        quotes=provider.get('daily',trade_date=date.replace('-',''))
         factors=provider.get('adj_factor',trade_date=date.replace('-',''))
+        quotes=provider.get('daily',trade_date=date.replace('-',''))
         stocks={s for s in raw if s not in INDICES}
         if len(stocks)<=MIN_STOCKS or stocks!=set(quotes):
             raise ValueError('Unpublished stock cohort differs from complete provider quotes')

@@ -237,9 +237,30 @@ class RealDoltReconciliationTest(unittest.TestCase):
         with self.assertRaisesRegex(ValueError,'not-due'):
             module.reconcile(self.db,self.published,self.provider(),NOW-datetime.timedelta(days=1),self.authority)
 
-    def test_more_than_three_pending_days_are_rejected(self):
-        for day in ('26','27','28'):
-            self.db.run('sql','-q',f"INSERT INTO final_a_stock_eod_price VALUES ('SZ000001','2026-11-{day}',11,12,10,11,11,101,111.1)")
+    def test_four_unpublished_trading_days_are_verified_in_order(self):
+        extra_dates = ('2026-11-26', '2026-11-27', '2026-11-30')
+        for date in extra_dates:
+            day = date.replace('-', '')
+            for table in ('ts_a_stock_eod_price', 'final_a_stock_eod_price'):
+                self.db.run('sql', '-q',
+                    f"INSERT INTO {table} SELECT symbol,'{date}',open,high,low,close,adjclose,volume,amount "
+                    f"FROM {table} WHERE tradedate='2026-11-25'")
+            self.calendar_dates.append(day)
+            for api in ('adj_factor', 'daily'):
+                self.inputs[api, day] = [dict(row, trade_date=day) for row in self.inputs[api, '20261125']]
+        self.commit('backlogged provider rows')
+        now = datetime.datetime(2026,12,1,1,tzinfo=ZoneInfo('Asia/Shanghai'))
+        result = module.reconcile(self.db, self.published, self.provider(), now, self.authority)
+        self.assertEqual(result['result'], 'reconciled')
+        self.assertEqual([(row['date'], row['canonical_cells']) for row in result['days']],
+                         [(date, 1) for date in ('2026-11-25', *extra_dates)])
+        rows = self.db.query("SELECT adjclose FROM final_a_stock_eod_price "
+                             "WHERE symbol='SZ000001' ORDER BY tradedate")
+        self.assertEqual([float(row['adjclose']) for row in rows], [20, 22, 22, 22, 22])
+
+    def test_more_than_five_pending_days_are_rejected(self):
+        for date in ('2026-11-26','2026-11-27','2026-11-30','2026-12-01','2026-12-02'):
+            self.db.run('sql','-q',f"INSERT INTO final_a_stock_eod_price VALUES ('SZ000001','{date}',11,12,10,11,11,101,111.1)")
         with self.assertRaisesRegex(ValueError,'Too many unpublished'):self.reconcile()
 
     def test_missing_trading_day_cannot_be_skipped_by_an_external_append(self):
