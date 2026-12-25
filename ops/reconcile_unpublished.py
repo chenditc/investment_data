@@ -23,6 +23,10 @@ AUDIT = 'ts_provider_reconciliation'
 MAX_DAYS = 5
 MIN_STOCKS = 1000
 FIELDS = ('symbol','tradedate','open','high','low','close','adjclose','volume','amount')
+REVIEWED_LISTING_DATE = '2026-12-25'
+REVIEWED_LISTING_SYMBOL = '688815.SH'
+REVIEWED_LISTING_CANONICAL = 'SH688815'
+REVIEWED_LISTING_NOTICE = 'https://www.sse.com.cn/disclosure/announcement/listing/ipo/c/c_20261224_10842047.shtml'
 
 
 def digest(value):
@@ -200,6 +204,33 @@ def sql_round(db,values):
     return result
 
 
+def include_reviewed_listing(db, date, raw, final, links, quotes, factors):
+    """Plan a missing first-day price using the normal provider inputs."""
+    symbol = REVIEWED_LISTING_SYMBOL
+    canonical = REVIEWED_LISTING_CANONICAL
+    if date != REVIEWED_LISTING_DATE or symbol in raw:
+        return None
+    if symbol not in quotes or symbol not in factors or float(factors[symbol]['adj_factor']) != 1.0:
+        raise ValueError(f'Tushare has no complete first-day price and identity factor for {symbol} on {date}')
+    if (links.get(symbol) or any(row['w_symbol'] == canonical for group in links.values() for row in group)
+            or db.query(f"SELECT symbol FROM ts_a_stock_eod_price WHERE symbol='{symbol}' LIMIT 1")
+            or db.query(f"SELECT symbol FROM final_a_stock_eod_price WHERE symbol='{canonical}' LIMIT 1")):
+        raise ValueError(f'Existing price history or link conflicts with the reviewed first-day price for {symbol}')
+    source = quotes[symbol]
+    row = {field: float(source['vol' if field == 'volume' else field])
+           for field in ('open', 'high', 'low', 'close', 'volume', 'amount')}
+    if (not all(math.isfinite(value) and value > 0 for value in row.values())
+            or not row['low'] <= min(row['open'], row['close']) <= max(row['open'], row['close']) <= row['high']):
+        raise ValueError(f'Invalid first-day price for {symbol}')
+    raw[symbol] = {**row, 'symbol': symbol, 'tradedate': date, 'adjclose': row['close']}
+    final[canonical] = {**raw[symbol], 'symbol': canonical}
+    canonical_price, _, _ = sql_round(db,[{'symbol':symbol,'old_raw':row['close'],'raw':row['close'],
+                                          'identity':row['close'],'ratio':1.0}])[symbol]
+    final[canonical]['adjclose'] = canonical_price
+    links[symbol] = [{'link_symbol': symbol, 'w_symbol': canonical, 'adj_ratio': 1.0}]
+    return {'raw':raw[symbol], 'canonical':final[canonical], 'notice':REVIEWED_LISTING_NOTICE}
+
+
 def make_plan(db,published,provider,now=None):
     if (not re.fullmatch('[0-9a-v]{32}',published.get('commit',''))
             or not re.fullmatch(r'\d{4}-\d{2}-\d{2}',published.get('date',''))):
@@ -252,11 +283,14 @@ def make_plan(db,published,provider,now=None):
     links={}
     for row in db.query('SELECT link_symbol,w_symbol,adj_ratio FROM ts_link_table'):
         links.setdefault(row['link_symbol'],[]).append(row)
-    changes=[];days=[];before={}
+    changes=[];days=[];before={};listings=[]
     for date in dates:
         raw=bars(db,'ts_a_stock_eod_price',date);final=bars(db,'final_a_stock_eod_price',date)
         factors=provider.get('adj_factor',trade_date=date.replace('-',''))
         quotes=provider.get('daily',trade_date=date.replace('-',''))
+        listing = include_reviewed_listing(db, date, raw, final, links, quotes, factors)
+        if listing is not None:
+            listings.append(listing)
         stocks={s for s in raw if s not in INDICES}
         if len(stocks)<=MIN_STOCKS or stocks!=set(quotes):
             raise ValueError('Unpublished stock cohort differs from complete provider quotes')
@@ -334,7 +368,7 @@ def make_plan(db,published,provider,now=None):
         before[date]={'raw':raw,'canonical':final}
     return {'published':published,'source_base':db.query("SELECT DOLT_HASHOF('HEAD') h")[0]['h'],
             'days':days,'changes':changes,'inputs':provider.inputs,'before':before,
-            'reviewed_anchor_restatements':reviewed_restatements}
+            'reviewed_anchor_restatements':reviewed_restatements,'reviewed_listings':listings}
 
 
 def check_result(db,plan):
@@ -364,7 +398,7 @@ def reconcile(db,published=None,provider=None,now=None,authority=check_authority
         published=latest_published()
     set_checkpoint_scope(published)
     plan=make_plan(db,published,provider or Provider(),now)
-    if not plan['changes']:return {'result':'unchanged','days':plan['days']}
+    if not plan['changes'] and not plan.get('reviewed_listings'):return {'result':'unchanged','days':plan['days']}
     authority()
     if refresh_publication and latest_published()!=published:
         raise ValueError('Published release changed during reconciliation; retry from its new baseline')
@@ -376,6 +410,13 @@ def reconcile(db,published=None,provider=None,now=None,authority=check_authority
     if db.query(f"SELECT event_id FROM {AUDIT} WHERE event_id='{event}'"):
         raise ValueError('Conflicting reconciliation event already exists')
     statements=['START TRANSACTION;']
+    for listing in plan.get('reviewed_listings', []):
+        raw, canonical = listing['raw'], listing['canonical']
+        statements.append("INSERT INTO ts_link_table (link_symbol,w_symbol,link_date,adj_ratio) "
+                          f"VALUES ('{raw['symbol']}','{canonical['symbol']}','{raw['tradedate']}',1);")
+        for table,row in (('ts_a_stock_eod_price',raw),('final_a_stock_eod_price',canonical)):
+            values = ','.join(repr(row[field]) for field in FIELDS)
+            statements.append(f"INSERT INTO {table} ({','.join(FIELDS)}) VALUES ({values});")
     for row in plan['changes']:
         for table,symbol,key,old_key in [('ts_a_stock_eod_price',row['symbol'],'raw','old_raw'),
                                         ('final_a_stock_eod_price',row['canonical'],'final','old_final')]:
@@ -389,7 +430,8 @@ def reconcile(db,published=None,provider=None,now=None,authority=check_authority
     check_result(db,plan)
     return {'result':'reconciled','published':published,'source_base':plan['source_base'],
             'plan_sha256':plan_hash,'days':plan['days'],'provider_inputs':plan['inputs'],
-            'reviewed_anchor_restatements':plan.get('reviewed_anchor_restatements',[])}
+            'reviewed_anchor_restatements':plan.get('reviewed_anchor_restatements',[]),
+            'reviewed_listings':plan.get('reviewed_listings', [])}
 
 
 def main():

@@ -81,11 +81,11 @@ class RealDoltReconciliationTest(unittest.TestCase):
         schema='symbol VARCHAR(16),tradedate DATE,open DOUBLE,high DOUBLE,low DOUBLE,close DOUBLE,adjclose DOUBLE,volume DOUBLE,amount DOUBLE,PRIMARY KEY(symbol,tradedate)'
         for table in ('ts_a_stock_eod_price','final_a_stock_eod_price'):
             self.db.run('sql','-q',f'CREATE TABLE {table} ({schema})')
-        self.db.run('sql','-q','CREATE TABLE ts_link_table (link_symbol VARCHAR(16) PRIMARY KEY,w_symbol VARCHAR(16),adj_ratio DOUBLE)')
+        self.db.run('sql','-q','CREATE TABLE ts_link_table (link_symbol VARCHAR(16) PRIMARY KEY,w_symbol VARCHAR(16),link_date DATE,adj_ratio DOUBLE)')
         self.db.run('sql','-q','CREATE TABLE ts_provider_factor_scale (symbol VARCHAR(16) PRIMARY KEY,scale DOUBLE,effective_date DATE,reference_date DATE,reference_close DOUBLE,reference_adjclose DOUBLE)')
         for t in ('ts_provider_factor_scale_manifest','ts_index_weight'):
             self.db.run('sql','-q',f'CREATE TABLE {t} (id INT PRIMARY KEY,v INT)')
-        self.db.run('sql','-q',"INSERT INTO ts_link_table VALUES ('000001.SZ','SZ000001',1),('000002.SZ','SZ000002',1)")
+        self.db.run('sql','-q',"INSERT INTO ts_link_table (link_symbol,w_symbol,adj_ratio) VALUES ('000001.SZ','SZ000001',1),('000002.SZ','SZ000002',1)")
         self.db.run('sql','-q',"INSERT INTO ts_provider_factor_scale VALUES ('000001.SZ',2,'2026-11-23','2026-11-24',10,20),('000002.SZ',1,'2026-11-23','2026-11-24',20,20)")
         self.inputs={}
         self.calendar_dates=['20261124','20261125']
@@ -271,7 +271,7 @@ class RealDoltReconciliationTest(unittest.TestCase):
             module.reconcile(self.db,self.published,self.provider(),NOW+datetime.timedelta(days=1),self.authority)
 
     def test_new_unregistered_listing_has_no_historical_basis_to_convert(self):
-        self.db.run('sql','-q',"INSERT INTO ts_link_table VALUES ('000003.SZ','SZ000003',1)")
+        self.db.run('sql','-q',"INSERT INTO ts_link_table (link_symbol,w_symbol,adj_ratio) VALUES ('000003.SZ','SZ000003',1)")
         for table,symbol in [('ts_a_stock_eod_price','000003.SZ'),('final_a_stock_eod_price','SZ000003')]:
             self.db.run('sql','-q',f"INSERT INTO {table} VALUES ('{symbol}','2026-11-25',12,13,11,12,36,100,120)")
         self.commit('new listing')
@@ -279,6 +279,33 @@ class RealDoltReconciliationTest(unittest.TestCase):
         self.inputs['adj_factor','20261125'].append({'ts_code':'000003.SZ','trade_date':'20261125','adj_factor':3})
         result=self.reconcile();self.assertEqual(result['days'][0]['stock_rows'],3)
         self.assertEqual(self.db.query("SELECT adjclose FROM final_a_stock_eod_price WHERE symbol='SZ000003'"),[{'adjclose':36}])
+
+    def test_reviewed_ipo_requires_provider_evidence_and_inserts_the_first_day_once(self):
+        symbol=module.REVIEWED_LISTING_SYMBOL
+        canonical=module.REVIEWED_LISTING_CANONICAL
+        date='2026-11-25'
+        day='20261125'
+        with mock.patch.object(module, 'REVIEWED_LISTING_DATE', date):
+            with self.assertRaisesRegex(ValueError, 'complete first-day price'):
+                self.reconcile()
+            self.inputs['daily',day].append(
+                dict(ts_code=symbol,trade_date=day,open=322,high=329,low=272,close=287,vol=2100,amount=61000))
+            self.inputs['adj_factor',day].append(dict(ts_code=symbol,trade_date=day,adj_factor=2))
+            with self.assertRaisesRegex(ValueError, 'identity factor'):
+                self.reconcile()
+            self.authority.assert_not_called()
+            self.inputs['adj_factor',day][-1]['adj_factor']=1
+            result=self.reconcile()
+            self.assertEqual(result['days'][0]['stock_rows'],3)
+            self.assertEqual(result['reviewed_listings'][0]['notice'],module.REVIEWED_LISTING_NOTICE)
+            self.assertEqual(self.db.query(f"SELECT close,adjclose FROM ts_a_stock_eod_price WHERE symbol='{symbol}'"),
+                             [{'close':287,'adjclose':287}])
+            self.assertEqual(self.db.query(f"SELECT close,adjclose FROM final_a_stock_eod_price WHERE symbol='{canonical}'"),
+                             [{'close':287,'adjclose':287}])
+            links=self.db.query(f"SELECT w_symbol,adj_ratio FROM ts_link_table WHERE link_symbol='{symbol}'")
+            self.assertEqual(links,[{'w_symbol':canonical,'adj_ratio':1}])
+            self.commit('recovered first day')
+            self.assertEqual(self.reconcile()['result'],'unchanged')
 
     def test_rounding_uses_the_same_double_types_as_price_columns(self):
         self.db.run('sql','-q','CREATE TABLE rounding_values (old_value DOUBLE,new_value DOUBLE,ratio DOUBLE)')
