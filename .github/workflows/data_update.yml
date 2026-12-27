@@ -4,7 +4,7 @@ on:
   workflow_dispatch:
     inputs:
       operation:
-        description: Update data or run audited provider-basis maintenance
+        description: Update data or run audited source maintenance
         required: true
         default: update
         type: choice
@@ -12,15 +12,74 @@ on:
           - update
           - install-provider-scale-2026-11-23
           - repair-provider-rows-2026-11-24
+          - install-sse-calendar-2027
   schedule:
     - cron: '30 * * * *' # Runs at 30 minutes past the hour, every hour
 
 concurrency:
-  group: ${{ github.ref == 'refs/heads/main' && 'investment-data-dolt-volume' || format('investment-data-dolt-volume-{0}', github.ref) }}
+  group: ${{ (github.ref == 'refs/heads/main' || inputs.operation == 'install-sse-calendar-2027') && 'investment-data-dolt-volume' || format('investment-data-dolt-volume-{0}', github.ref) }}
   cancel-in-progress: false
 
 jobs:
+  install-sse-calendar:
+    if: ${{ github.event_name == 'workflow_dispatch' && inputs.operation == 'install-sse-calendar-2027' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    permissions:
+      contents: read
+    steps:
+    - uses: actions/checkout@v4
+      with:
+        persist-credentials: false
+    - name: Restore a verified Dolt snapshot
+      uses: actions/cache/restore@v6
+      with:
+        path: ${{ runner.temp }}/investment-data-dolt
+        key: investment-data-dolt-v2-${{ runner.os }}-vadrf8ruur33plfsgse59v2n3h754f2n
+    - name: Install the pinned Dolt CLI
+      shell: bash
+      run: |
+        set -euo pipefail
+        python3 ops/download_dolt.py 1.88.0 "$RUNNER_TEMP/dolt.tar.gz"
+        tar -xf "$RUNNER_TEMP/dolt.tar.gz" -C "$RUNNER_TEMP" dolt-linux-amd64/bin/dolt
+        printf '%s\n' "$RUNNER_TEMP/dolt-linux-amd64/bin" >>"$GITHUB_PATH"
+    - name: Extend the certified SSE calendar and verify the push
+      env:
+        DOLT_CONFIG_GLOBAL_JSON: ${{ secrets.DOLT_CONFIG_GLOBAL_JSON }}
+        DOLT_JWK: ${{ secrets.DOLT_JWK }}
+      shell: bash
+      run: |
+        set -euo pipefail
+        umask 077
+        [[ -n "$DOLT_CONFIG_GLOBAL_JSON" && -n "$DOLT_JWK" ]]
+        mkdir -p "$HOME/.dolt/creds"
+        printf '%s\n' "$DOLT_CONFIG_GLOBAL_JSON" >"$HOME/.dolt/config_global.json"
+        printf '%s\n' "$DOLT_JWK" >"$HOME/.dolt/creds/j6ooicvf6t6a0c18pinnr0p6ao69eglbcsfmmh2247d50.jwk"
+        unset DOLT_CONFIG_GLOBAL_JSON DOLT_JWK
+        work_dir="$RUNNER_TEMP/investment-data-dolt"
+        if [[ ! -d "$work_dir/investment_data/.dolt" ]]; then
+          mkdir -p "$work_dir"
+          dolt clone --depth 32 --branch master chenditc/investment_data "$work_dir/investment_data"
+        fi
+        checkout="$work_dir/investment_data"
+        (
+          cd "$checkout"
+          dolt fetch origin master
+          dolt merge --ff-only origin/master
+          dolt config --local --add user.name "Investment Data Maintenance"
+          dolt config --local --add user.email "github-actions[bot]@users.noreply.github.com"
+        )
+        python3 -m ops.install_sse_calendar_2027 "$checkout"
+        cd "$checkout"
+        dolt push origin master
+        dolt fetch origin master
+        local_head="$(dolt sql -r csv -q "SELECT DOLT_HASHOF('HEAD')" | tail -n 1)"
+        remote_head="$(dolt sql -r csv -q "SELECT DOLT_HASHOF('origin/master')" | tail -n 1)"
+        [[ "$local_head" =~ ^[0-9a-v]{32}$ && "$local_head" == "$remote_head" ]]
+        echo "Verified the DoltHub calendar commit $remote_head"
+
   update-data:
+    if: ${{ inputs.operation != 'install-sse-calendar-2027' }}
     runs-on: ubuntu-latest
     timeout-minutes: 330
     permissions:
