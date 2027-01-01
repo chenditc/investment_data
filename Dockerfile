@@ -26,13 +26,14 @@ RUN apt-get update \
     && rm -rf /var/lib/apt/lists/*
 RUN mkdir -p /dolt /investment_data /opt/investment-data
 
+# The pinned Qlib Yahoo collector imports the yahooquery 2.x Ticker API.
 RUN pip install numpy==1.23.5 \
     && pip install --upgrade cython \
     && git clone https://github.com/microsoft/qlib.git /qlib \
     && git -C /qlib checkout --detach "${QLIB_REVISION}" \
     && test "$(git -C /qlib rev-parse HEAD)" = "${QLIB_REVISION}" \
     && pip install -e '/qlib[dev]' \
-    && pip install -r /qlib/scripts/data_collector/yahoo/requirements.txt
+    && pip install 'yahooquery==2.4.1' -r /qlib/scripts/data_collector/yahoo/requirements.txt
 
 COPY ./requirements.txt /tmp/requirements.txt
 RUN pip install -r /tmp/requirements.txt
