@@ -23,10 +23,15 @@ AUDIT = 'ts_provider_reconciliation'
 MAX_DAYS = 5
 MIN_STOCKS = 1000
 FIELDS = ('symbol','tradedate','open','high','low','close','adjclose','volume','amount')
-REVIEWED_LISTING_DATE = '2026-12-25'
-REVIEWED_LISTING_SYMBOL = '688815.SH'
-REVIEWED_LISTING_CANONICAL = 'SH688815'
-REVIEWED_LISTING_NOTICE = 'https://www.sse.com.cn/disclosure/announcement/listing/ipo/c/c_20261224_10842047.shtml'
+REVIEWED_LISTINGS = {
+    '2026-12-25': {
+        '688815.SH': 'https://www.sse.com.cn/disclosure/announcement/listing/ipo/c/c_20261224_10842047.shtml',
+    },
+    '2026-12-31': {
+        '301698.SZ': 'https://www.szse.cn/aboutus/trends/news/t20261231_624605.html',
+        '920316.BJ': 'https://money.finance.sina.com.cn/corp/view/vCB_AllBulletinDetail.php?id=12791262&stockid=920316',
+    },
+}
 
 
 def digest(value):
@@ -204,12 +209,11 @@ def sql_round(db,values):
     return result
 
 
-def include_reviewed_listing(db, date, raw, final, links, quotes, factors):
+def include_reviewed_listing(db, date, symbol, notice, raw, final, links, quotes, factors):
     """Plan a missing first-day price using the normal provider inputs."""
-    symbol = REVIEWED_LISTING_SYMBOL
-    canonical = REVIEWED_LISTING_CANONICAL
-    if date != REVIEWED_LISTING_DATE or symbol in raw:
+    if symbol in raw:
         return None
+    canonical = symbol[7:] + symbol[:6]
     if symbol not in quotes or symbol not in factors or float(factors[symbol]['adj_factor']) != 1.0:
         raise ValueError(f'Tushare has no complete first-day price and identity factor for {symbol} on {date}')
     if (links.get(symbol) or any(row['w_symbol'] == canonical for group in links.values() for row in group)
@@ -228,7 +232,7 @@ def include_reviewed_listing(db, date, raw, final, links, quotes, factors):
                                           'identity':row['close'],'ratio':1.0}])[symbol]
     final[canonical]['adjclose'] = canonical_price
     links[symbol] = [{'link_symbol': symbol, 'w_symbol': canonical, 'adj_ratio': 1.0}]
-    return {'raw':raw[symbol], 'canonical':final[canonical], 'notice':REVIEWED_LISTING_NOTICE}
+    return {'raw':raw[symbol], 'canonical':final[canonical], 'notice':notice}
 
 
 def make_plan(db,published,provider,now=None):
@@ -288,12 +292,16 @@ def make_plan(db,published,provider,now=None):
         raw=bars(db,'ts_a_stock_eod_price',date);final=bars(db,'final_a_stock_eod_price',date)
         factors=provider.get('adj_factor',trade_date=date.replace('-',''))
         quotes=provider.get('daily',trade_date=date.replace('-',''))
-        listing = include_reviewed_listing(db, date, raw, final, links, quotes, factors)
-        if listing is not None:
-            listings.append(listing)
+        for symbol, notice in REVIEWED_LISTINGS.get(date, {}).items():
+            listing = include_reviewed_listing(db, date, symbol, notice, raw, final, links, quotes, factors)
+            if listing is not None:
+                listings.append(listing)
         stocks={s for s in raw if s not in INDICES}
         if len(stocks)<=MIN_STOCKS or stocks!=set(quotes):
-            raise ValueError('Unpublished stock cohort differs from complete provider quotes')
+            missing = sorted(quotes.keys() - stocks)
+            extra = sorted(stocks - quotes.keys())
+            raise ValueError(f'Unpublished stock cohort differs from complete provider quotes on {date}: '
+                             f'missing {len(missing)} {missing[:10]}, extra {len(extra)} {extra[:10]}')
         if len(raw)!=len(final):raise ValueError('Unpublished raw/canonical cohorts differ')
         values=[];seen=set()
         for symbol,bar in sorted(raw.items()):

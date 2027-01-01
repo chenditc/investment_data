@@ -280,30 +280,34 @@ class RealDoltReconciliationTest(unittest.TestCase):
         result=self.reconcile();self.assertEqual(result['days'][0]['stock_rows'],3)
         self.assertEqual(self.db.query("SELECT adjclose FROM final_a_stock_eod_price WHERE symbol='SZ000003'"),[{'adjclose':36}])
 
-    def test_reviewed_ipo_requires_provider_evidence_and_inserts_the_first_day_once(self):
-        symbol=module.REVIEWED_LISTING_SYMBOL
-        canonical=module.REVIEWED_LISTING_CANONICAL
-        date='2026-11-25'
-        day='20261125'
-        with mock.patch.object(module, 'REVIEWED_LISTING_DATE', date):
+    def test_reviewed_ipos_require_provider_evidence_and_insert_each_first_day_once(self):
+        date = '2026-11-25'
+        day = '20261125'
+        reviewed = module.REVIEWED_LISTINGS['2026-12-31']
+        symbols = {'301698.SZ': 'SZ301698', '920316.BJ': 'BJ920316'}
+        self.assertEqual(set(reviewed), set(symbols))
+        with mock.patch.dict(module.REVIEWED_LISTINGS, {date: reviewed}):
             with self.assertRaisesRegex(ValueError, 'complete first-day price'):
                 self.reconcile()
-            self.inputs['daily',day].append(
-                dict(ts_code=symbol,trade_date=day,open=322,high=329,low=272,close=287,vol=2100,amount=61000))
-            self.inputs['adj_factor',day].append(dict(ts_code=symbol,trade_date=day,adj_factor=2))
+            for symbol in symbols:
+                self.inputs['daily',day].append(
+                    dict(ts_code=symbol,trade_date=day,open=322,high=329,low=272,close=287,vol=2100,amount=61000))
+                self.inputs['adj_factor',day].append(dict(ts_code=symbol,trade_date=day,adj_factor=1))
+            self.inputs['adj_factor',day][-1]['adj_factor'] = 2
             with self.assertRaisesRegex(ValueError, 'identity factor'):
                 self.reconcile()
             self.authority.assert_not_called()
-            self.inputs['adj_factor',day][-1]['adj_factor']=1
-            result=self.reconcile()
-            self.assertEqual(result['days'][0]['stock_rows'],3)
-            self.assertEqual(result['reviewed_listings'][0]['notice'],module.REVIEWED_LISTING_NOTICE)
-            self.assertEqual(self.db.query(f"SELECT close,adjclose FROM ts_a_stock_eod_price WHERE symbol='{symbol}'"),
-                             [{'close':287,'adjclose':287}])
-            self.assertEqual(self.db.query(f"SELECT close,adjclose FROM final_a_stock_eod_price WHERE symbol='{canonical}'"),
-                             [{'close':287,'adjclose':287}])
-            links=self.db.query(f"SELECT w_symbol,adj_ratio FROM ts_link_table WHERE link_symbol='{symbol}'")
-            self.assertEqual(links,[{'w_symbol':canonical,'adj_ratio':1}])
+            self.inputs['adj_factor',day][-1]['adj_factor'] = 1
+            result = self.reconcile()
+            self.assertEqual(result['days'][0]['stock_rows'], 4)
+            self.assertEqual({row['raw']['symbol']: row['notice'] for row in result['reviewed_listings']}, reviewed)
+            for symbol, canonical in symbols.items():
+                self.assertEqual(self.db.query(f"SELECT close,adjclose FROM ts_a_stock_eod_price WHERE symbol='{symbol}'"),
+                                 [{'close':287,'adjclose':287}])
+                self.assertEqual(self.db.query(f"SELECT close,adjclose FROM final_a_stock_eod_price WHERE symbol='{canonical}'"),
+                                 [{'close':287,'adjclose':287}])
+                links = self.db.query(f"SELECT w_symbol,adj_ratio FROM ts_link_table WHERE link_symbol='{symbol}'")
+                self.assertEqual(links, [{'w_symbol':canonical,'adj_ratio':1}])
             self.commit('recovered first day')
             self.assertEqual(self.reconcile()['result'],'unchanged')
 
